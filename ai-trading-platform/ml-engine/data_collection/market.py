@@ -3,7 +3,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-BASE = {"EUR/USD": 1.085, "GBP/USD": 1.275, "USD/JPY": 151.4, "AUD/USD": .663}
+BASE = {"EUR/USD": 1.198, "GBP/USD": 1.306, "USD/JPY": 143.7, "AUD/USD": .710}
 HISTORY = 120000
 
 

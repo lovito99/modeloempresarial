@@ -1,7 +1,7 @@
 name: quantia
 services:
   database:
-    image: timescale/timescaledb:latest-pg17
+    image: ${DB_IMAGE:-postgres:17}
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-local}
       POSTGRES_DB: quantia
@@ -18,10 +18,20 @@ services:
       context: .
       dockerfile: ml-engine/Dockerfile
     image: quantia-ml
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     environment:
       PGHOST: database
       PGUSER: postgres
@@ -32,12 +42,13 @@ services:
       database:
         condition: service_healthy
       ml:
-        condition: service_started
+        condition: service_healthy
   frontend:
     build: ./frontend
     ports:
       - "127.0.0.1:${PORT:-8088}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 volumes:
   data:

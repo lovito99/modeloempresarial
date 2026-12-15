@@ -14,6 +14,11 @@ from backtesting.simulation import simulate
 app = FastAPI(title="Quantia DEMO")
 
 
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 class Market(BaseModel):
     symbol: Literal["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]
     period: Literal[1, 5, 15, 30, 60]

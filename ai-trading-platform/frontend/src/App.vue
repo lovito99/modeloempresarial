@@ -1,0 +1,276 @@
+<script setup lang="ts">
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import {
+  LayoutDashboard,
+  BrainCircuit,
+  ChartSpline,
+  ArrowLeftRight,
+  ShieldCheck,
+  Bell,
+  ChevronDown,
+  Wallet,
+  Play,
+  Square,
+  Power,
+  Clock3,
+  Check,
+  LockKeyhole,
+  X,
+  Menu,
+} from 'lucide-vue-next'
+import { api, useTerminal, timeLabel, money, clock } from './data'
+import MarketChart from './components/MarketChart.vue'
+import Stats from './components/Stats.vue'
+import Signal from './components/Signal.vue'
+import Trades from './components/Trades.vue'
+import Controls from './components/Controls.vue'
+const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
+const pages = ['Terminal', 'Modelos IA', 'Backtesting', 'Operaciones', 'Riesgo']
+const icons = [LayoutDashboard, BrainCircuit, ChartSpline, ArrowLeftRight, ShieldCheck]
+const page = ref(pages[0]),
+  menu = ref(''),
+  modal = ref(''),
+  dialog = ref<HTMLDialogElement>()
+const message = ref(''),
+  busy = ref(false),
+  time = ref(Date.now() / 1000)
+const isHome = computed(() => page.value === pages[0])
+const seen = ref(localStorage.getItem('lastSeen') ?? '')
+const updated = computed(() => state.value?.events[0]?.at ?? '')
+let timer: number
+function toggle(name: string) {
+  menu.value = menu.value === name ? '' : name
+}
+function go(name: string) {
+  page.value = name
+  menu.value = ''
+  window.scrollTo(0, 0)
+}
+function open(name: string) {
+  menu.value = ''
+  modal.value = name
+  if (name === 'Actividad') {
+    seen.value = updated.value
+    localStorage.setItem('lastSeen', updated.value)
+  }
+  dialog.value?.showModal()
+}
+async function bot(action: string) {
+  busy.value = true
+  message.value = ''
+  try {
+    await api('bot', { action, market: market.value })
+    await load()
+  } catch (e) {
+    message.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+function closeMenus() {
+  menu.value = ''
+}
+function escape(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeMenus()
+}
+onMounted(() => {
+  timer = window.setInterval(() => (time.value = Date.now() / 1000), 1000)
+  document.addEventListener('click', closeMenus)
+  document.addEventListener('keydown', escape)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  document.removeEventListener('click', closeMenus)
+  document.removeEventListener('keydown', escape)
+})
+</script>
+<template>
+  <header>
+    <div class="wrap top">
+      <button class="icon hamburger" aria-label="Navegación" @click.stop="toggle('nav')">
+        <Menu :size="22" />
+      </button>
+      <button class="brand" @click="go('Terminal')"><img src="/mark.svg" alt="" />Quantia</button>
+      <nav :class="{ visible: menu === 'nav' }">
+        <button
+          v-for="(p, i) in pages"
+          :key="p"
+          :aria-current="page === p ? 'page' : undefined"
+          @click="go(p)"
+        >
+          <component :is="icons[i]" :size="18" />{{ p }}
+        </button>
+      </nav>
+      <div class="top-right">
+        <span class="utc"><Clock3 :size="15" />{{ clock(time) }} UTC</span>
+        <button class="icon bell" aria-label="Actividad" @click="open('Actividad')">
+          <Bell :size="20" /><i v-if="updated !== seen" />
+        </button>
+        <span class="divider" />
+        <div class="dropdown">
+          <button
+            class="user"
+            aria-label="Perfil de usuario JD"
+            :aria-expanded="menu === 'user'"
+            @click.stop="toggle('user')"
+          >
+            <span>JD</span><ChevronDown :size="15" />
+          </button>
+          <div v-if="menu === 'user'" class="popover">
+            <b>Usuario DEMO</b><button @click="open('Mi cuenta')">Mi cuenta</button
+            ><button @click="go('Riesgo')">Gestionar riesgo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="page-head">
+      <div class="title">
+        <h1>{{ isHome ? 'Terminal de trading' : page }}</h1>
+        <span class="status" :class="online && !error ? 'positive' : 'negative'"
+          ><i />{{ online && !error ? 'En línea' : 'Sin conexión' }}</span
+        >
+      </div>
+      <div class="controls">
+        <div class="dropdown">
+          <button class="secondary" @click.stop="toggle('account')" :aria-expanded="menu === 'account'">
+            <Wallet :size="17" class="blue-text" />Cuenta DEMO<ChevronDown :size="15" />
+          </button>
+          <div class="popover account" v-if="menu === 'account'">
+            <button @click="open('Mi cuenta')"><Check :size="16" />Cuenta DEMO</button>
+            <button @click="open('Cuenta REAL')"><LockKeyhole :size="16" />Cuenta REAL</button>
+          </div>
+        </div>
+        <button
+          v-if="!state?.stopped"
+          class="primary"
+          :class="{ running: state?.bot }"
+          :disabled="busy || !state || (!state.bot && (!online || !analysis || !!error))"
+          @click="state?.bot ? bot('stop') : open('Iniciar bot')"
+        >
+          <component :is="state?.bot ? Square : Play" :size="15" fill="currentColor" />{{
+            state?.bot ? 'Detener bot' : 'Iniciar bot'
+          }}
+        </button>
+        <button class="secondary" v-else @click="bot('unlock')">Desbloquear</button>
+        <button
+          class="secondary kill"
+          title="Parada de emergencia"
+          aria-label="Parada de emergencia"
+          :disabled="state?.stopped"
+          @click="bot('kill')"
+        >
+          <Power :size="18" />
+        </button>
+      </div>
+    </div>
+    <div class="notice negative" v-if="error || message" role="alert">
+      {{ error || message
+      }}<button
+        class="link"
+        @click="
+          message = '';
+          load()
+        "
+      >
+        Reintentar
+      </button>
+    </div>
+    <div class="notice negative" v-if="state?.stopped">
+      Parada de emergencia activa. Las operaciones abiertas se liquidarán al vencimiento.
+    </div>
+    <div class="notice positive" v-else-if="state?.bot">
+      Bot activo en DEMO · {{ state.bot.symbol }} · {{ timeLabel(state.bot.period) }} ·
+      {{ money(state.settings.stake) }} por operación · Próxima evaluación
+      {{ clock(state.bot.last + state.bot.period * 60) }} UTC
+    </div>
+    <template v-if="state">
+      <div class="stack" v-if="isHome">
+        <Stats :state="state" />
+        <div class="workspace">
+          <MarketChart :data="analysis" v-model:symbol="symbol" v-model:period="period" />
+          <Signal :data="analysis" @info="open('Señal de IA')" />
+        </div>
+        <Trades :trades="state.trades" @more="go('Operaciones')" />
+      </div>
+      <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />
+      <Controls
+        v-else
+        :key="page"
+        :page="page"
+        :state="state"
+        :data="analysis"
+        :market="market"
+        @reload="load"
+        @bot="bot"
+      />
+    </template>
+    <div v-else-if="!error" class="loading panel" role="status">Preparando la simulación…</div>
+    <footer>
+      Entorno DEMO · Precios sintéticos e historial inicial de ejemplo · Sin conexión a IQ Option
+    </footer>
+  </main>
+  <dialog ref="dialog" aria-labelledby="dialog-title" @click.self="dialog?.close()">
+    <div class="dialog-body">
+      <div class="section-head">
+        <h2 id="dialog-title">{{ modal }}</h2>
+        <button aria-label="Cerrar" class="icon" @click="dialog?.close()"><X :size="19" /></button>
+      </div>
+      <template v-if="modal === 'Iniciar bot' && state">
+        <p>
+          El bot operará en la cuenta DEMO sobre <b>{{ symbol }} · {{ timeLabel(period) }}</b> con
+          {{ money(state.settings.stake) }} por operación y un retorno simulado del 80% en aciertos.
+        </p>
+        <p>
+          La primera evaluación será al cierre de la próxima vela. El bot seguirá activo al cerrar la
+          página. Puedes detenerlo desde la terminal. Cambiar la vista del gráfico no cambia el activo
+          del bot.
+        </p>
+        <button
+          class="primary"
+          @click="
+            dialog?.close();
+            bot('start')
+          "
+        >
+          Iniciar en DEMO
+        </button>
+      </template>
+      <p v-else-if="modal === 'Cuenta REAL'">
+        La ejecución real está bloqueada. Esta versión solo opera con fondos simulados y no se conecta a
+        IQ Option.
+      </p>
+      <template v-else-if="modal === 'Mi cuenta'">
+        <p>Cuenta DEMO · {{ money(state?.portfolio.balance ?? 0) }} USD</p>
+        <p>
+          Saldo inicial de $10,000.00 con 128 operaciones de ejemplo. Los movimientos del bot se
+          identifican en el historial.
+        </p>
+        <button
+          class="link"
+          @click="
+            dialog?.close();
+            go('Operaciones')
+          "
+        >
+          Ver historial
+        </button>
+      </template>
+      <p v-else-if="modal === 'Señal de IA'">
+        La confianza es el promedio más alto de las probabilidades de compra, venta o espera de los
+        modelos activos. El bot espera si no alcanza el umbral de
+        {{ Math.round((state?.settings.threshold ?? 0) * 100) }}%. Se calcula al cierre de cada vela
+        sintética y no garantiza resultados.
+      </p>
+      <div v-else-if="modal === 'Actividad'">
+        <details v-for="ev in state?.events" :key="ev.at">
+          <summary>
+            {{ ev.event }}<small>{{ new Date(ev.at).toLocaleString('es-PE') }}</small>
+          </summary>
+          <pre>{{ JSON.stringify(ev.details, null, 2) }}</pre>
+        </details>
+      </div>
+    </div>
+  </dialog>
+</template>
