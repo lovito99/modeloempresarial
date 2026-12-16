@@ -1,0 +1,54 @@
+name: quantia
+services:
+  database:
+    image: ${DB_IMAGE:-postgres:17}
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-local}
+      POSTGRES_DB: quantia
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/010-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d quantia"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  ml:
+    build:
+      context: .
+      dockerfile: ml-engine/Dockerfile
+    image: quantia-ml
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    environment:
+      PGHOST: database
+      PGUSER: postgres
+      PGDATABASE: quantia
+      PGPASSWORD: ${POSTGRES_PASSWORD:-demo-local}
+      ML_URL: http://ml:8000
+    depends_on:
+      database:
+        condition: service_healthy
+      ml:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${PORT:-8088}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  data:

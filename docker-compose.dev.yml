@@ -1,0 +1,10 @@
+# Use a separate Compose project for local development so two bots never
+# process the same account. Only publish the dependencies on loopback.
+name: quantia-dev
+services:
+  database:
+    ports:
+      - "127.0.0.1:18082:5432"
+  ml:
+    ports:
+      - "127.0.0.1:18081:8000"
