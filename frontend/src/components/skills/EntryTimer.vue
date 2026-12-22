@@ -1,8 +1,9 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false })
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Timer, Check, X, Send } from 'lucide-vue-next'
 import {
+  api,
   countdown,
   direction,
   riskBlock,
@@ -14,7 +15,23 @@ import {
 } from '../../data'
 import { useRemote } from './remote'
 const props = defineProps<{ state: State; market: Market; analysis?: Analysis; time: number; minute: number }>()
-const emit = defineEmits<{ skill: [number] }>()
+const emit = defineEmits<{ skill: [number]; reload: [] }>()
+const bot = ref({ scanner: false, rsi: false, ...props.state.settings.filters })
+const saving = ref(false),
+  saved = ref('')
+async function applyToBot() {
+  saving.value = true
+  saved.value = ''
+  try {
+    await api('filters', bot.value)
+    saved.value = 'Guardado. El bot aplicará estas comprobaciones en cada vela.'
+    emit('reload')
+  } catch (e) {
+    saved.value = (e as Error).message
+  } finally {
+    saving.value = false
+  }
+}
 // The bot discards signals older than 15 s: the same window applies here.
 const WINDOW = 15
 const scan = useRemote<ScanRow[]>(() => 'scan', [() => props.minute])
@@ -87,6 +104,17 @@ const setup = computed(() => checks.value.slice(0, 5).every((c) => c.ok))
       </p>
       <button class="primary" :disabled="!setup" @click="emit('skill', 7)"><Send :size="16" />Ir al Order Executor</button>
     </template>
+    <h3>Aplicar al bot</h3>
+    <p>
+      Además de la señal y los límites, el bot puede exigir estas comprobaciones antes de cada entrada.
+      Si no se cumplen, registra el motivo en la actividad y espera.
+    </p>
+    <label class="toggle"><input type="checkbox" v-model="bot.scanner" /> El escáner confirma la tendencia</label>
+    <label class="toggle"><input type="checkbox" v-model="bot.rsi" /> RSI sin extremo en contra</label>
+    <div class="actions">
+      <button class="secondary" :disabled="saving" @click="applyToBot">Guardar filtros del bot</button>
+      <small v-if="saved" class="hint" role="status">{{ saved }}</small>
+    </div>
   </section>
 </template>
 <style scoped>
@@ -106,6 +134,12 @@ const setup = computed(() => checks.value.slice(0, 5).every((c) => c.ok))
 }
 .clock span {
   color: var(--muted);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
 }
 .clock.positive {
   background: #ecfdf3;

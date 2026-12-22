@@ -33,6 +33,7 @@ export type Settings = {
   dailyTarget?: number
   weeklyLoss?: number
   monthlyBudget?: number
+  filters?: { scanner: boolean; rsi: boolean }
 }
 export type Alert = {
   id: number

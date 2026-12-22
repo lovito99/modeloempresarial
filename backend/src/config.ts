@@ -33,6 +33,7 @@ export const budget = z.strictObject({
   weeklyLoss: z.number().min(0).max(100000),
   monthlyBudget: z.number().min(0).max(1000000),
 })
+export const filters = z.strictObject({ scanner: z.boolean(), rsi: z.boolean() })
 export const order = z.strictObject({
   account: z.literal('local'),
   market,
@@ -68,7 +69,7 @@ export const botCommand = z.discriminatedUnion('action', [
 ])
 export type Market = z.infer<typeof market>
 export type Series = z.infer<typeof series>
-export type Config = z.infer<typeof risk> & z.infer<typeof model> & Partial<z.infer<typeof budget>>
+export type Config = z.infer<typeof risk> & z.infer<typeof model> & Partial<z.infer<typeof budget>> & { filters?: z.infer<typeof filters> }
 export type Account = {
   settings: Config
   epoch: number

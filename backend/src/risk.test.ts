@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blockReason } from '../../risk-engine/index.js'
 import { riskReport } from '../../risk-engine/report.js'
+import { filterReason } from '../../risk-engine/filters.js'
 import { settle } from '../../execution-engine/demo/index.js'
 import { risk, model, botCommand, market, order, budget } from './config.js'
 const limits = { stake: 10, maxOpen: 2, maxLoss: 50, exposure: 5 }
@@ -67,4 +68,16 @@ test('Las órdenes manuales exigen el simulador local', () => {
   assert.equal(order.safeParse({ ...o, account: 'real' }).success, false)
   assert.equal(order.safeParse(o).success, false)
   assert.equal(order.safeParse({ ...o, account: 'local', side: 'HOLD' }).success, false)
+})
+
+test('Los filtros de skills solo dejan entrar a favor del escáner', () => {
+  const on = { scanner: true, rsi: true }
+  assert.equal(filterReason(undefined, 'BUY', undefined), null)
+  assert.equal(filterReason({ scanner: false, rsi: false }, 'BUY', { score: -80, rsi: 90 }), null)
+  assert.equal(filterReason(on, 'BUY', { score: 40, rsi: 60 }), null)
+  assert.match(filterReason(on, 'BUY', { score: -10, rsi: 60 })!, /no confirma/)
+  assert.match(filterReason(on, 'BUY', { score: 40, rsi: 75 })!, /RSI/)
+  assert.equal(filterReason(on, 'SELL', { score: -40, rsi: 45 }), null)
+  assert.match(filterReason(on, 'SELL', { score: -40, rsi: 25 })!, /RSI/)
+  assert.match(filterReason(on, 'SELL', undefined)!, /sin datos/)
 })

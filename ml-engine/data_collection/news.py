@@ -70,7 +70,7 @@ def monitor(symbol, language="es"):
     region = {"es": ("es-419", "US", "US:es-419"), "en": ("en-US", "US", "US:en")}[language]
     query = urllib.parse.urlencode(dict(q=f'"{symbol}" when:7d', hl=region[0], gl=region[1],
                                         ceid=region[2]))
-    items = parse(get(FEED.format(query), ttl=600), symbol)
+    items = parse(get(FEED.format(query), ttl=300), symbol)
     tones = [i["tone"] for i in items]
     return dict(symbol=symbol, source="Google Noticias (RSS)", items=items,
                 summary=dict(up=tones.count(1), down=tones.count(-1), neutral=tones.count(0)))

@@ -1,6 +1,7 @@
 import type { Account, Market, Series } from './config.js'
 import { db, transaction, audit, portfolio, saveCandles } from './store.js'
 import { blockReason } from '../../risk-engine/index.js'
+import { filterReason, type ScanReading } from '../../risk-engine/filters.js'
 import { settle } from '../../execution-engine/demo/index.js'
 import { z } from 'zod'
 
@@ -52,7 +53,10 @@ export function scan(a: Account, time = now()) {
   const key = JSON.stringify([a.epoch, at])
   if (scanCache?.key !== key) {
     const value = ml('/scan', { symbol: 'EUR/USD', period: 1, epoch: a.epoch, now: at })
-    value.catch(() => (scanCache = undefined))
+    // Forget only this attempt: a newer minute may already have replaced it.
+    value.catch(() => {
+      if (scanCache?.value === value) scanCache = undefined
+    })
     scanCache = { key, value }
   }
   return scanCache.value
@@ -230,6 +234,14 @@ export async function tick() {
   const data = await analyze(a, m)
   const last = data.candles.at(-1)!
   const start = last.time + m.period * 60
+  // Read before the transaction: the scan is an ML call and must not hold the account lock.
+  const filters = a.settings.filters
+  const reading =
+    (filters?.scanner || filters?.rsi) && data.side !== 'HOLD'
+      ? ((await scan(a)) as (ScanReading & Market)[]).find(
+          (r) => r.symbol === m.symbol && r.period === m.period,
+        )
+      : undefined
   await transaction(async (c, current) => {
     const bot = current.bot
     if (
@@ -250,6 +262,8 @@ export async function tick() {
     }
     if (reason || data.side === 'HOLD') return audit(c, reason ?? 'Sin entrada · HOLD', details)
     if (now() - start > 15) return audit(c, 'Señal caducada', details)
+    const filter = filterReason(current.settings.filters, data.side, reading)
+    if (filter) return audit(c, filter, { ...details, scan: reading })
     const insert = await c.query(
       `INSERT INTO trades(symbol,period,side,stake,entry,started,expiry,source)
  VALUES($1,$2,$3,$4,$5,$6,$7,'bot') ON CONFLICT DO NOTHING`,

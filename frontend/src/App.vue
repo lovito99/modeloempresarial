@@ -31,6 +31,7 @@ import Trades from './components/Trades.vue'
 import Controls from './components/Controls.vue'
 import Econometrics from './components/Econometrics.vue'
 import Skills from './components/Skills.vue'
+import SkillsSummary from './components/SkillsSummary.vue'
 import type { Market } from './data'
 const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
 const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo']
@@ -74,6 +75,10 @@ async function bot(action: string) {
   } finally {
     busy.value = false
   }
+}
+function openSkill(i: number) {
+  localStorage.setItem('skill', String(i))
+  go('Skills')
 }
 function openMarket(m: Market) {
   symbol.value = m.symbol
@@ -233,6 +238,15 @@ onUnmounted(() => {
           <MarketChart :data="analysis" v-model:symbol="symbol" v-model:period="period" />
           <Signal :data="analysis" @info="open('Señal de IA')" />
         </div>
+        <SkillsSummary
+          :state="state"
+          :market="market"
+          :analysis="analysis"
+          :time="Math.floor(time)"
+          @open="openMarket"
+          @skill="openSkill"
+          @go="go"
+        />
         <Trades :trades="state.trades" @more="go('Operaciones')" />
       </div>
       <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />

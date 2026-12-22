@@ -22,6 +22,7 @@ import {
   risk,
   strategy,
   budget,
+  filters,
   order,
   replay,
   alert,
@@ -173,6 +174,16 @@ app.post('/api/budget', async (req, res) => {
   await transaction(async (c, a) => {
     Object.assign(a.settings, limits)
     await audit(c, 'Presupuesto actualizado', limits)
+  })
+  broadcast()
+  res.json({ ok: true })
+})
+// 03 Entry Timer · skill checks applied to the bot
+app.post('/api/filters', async (req, res) => {
+  const input = filters.parse(req.body)
+  await transaction(async (c, a) => {
+    a.settings.filters = input
+    await audit(c, 'Filtros de skills del bot actualizados', input)
   })
   broadcast()
   res.json({ ok: true })
