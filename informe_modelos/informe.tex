@@ -1,0 +1,221 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\sisetup{output-decimal-marker={,}}
+
+\begin{document}
+% ======================== CARÁTULA ========================
+\begin{titlepage}
+  \centering
+  \vspace*{0.5cm}
+  \begin{minipage}{0.18\linewidth}
+    \centering
+    \IfFileExists{logos/logo_unsaac.png}
+      {\includegraphics[width=\linewidth]{logos/logo_unsaac.png}}
+      {\fbox{\parbox[c][2.1cm][c]{0.9\linewidth}{\centering Logo\\UNSAAC}}}
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.55\linewidth}
+    \centering
+    {\Large\bfseries UNIVERSIDAD NACIONAL DE SAN ANTONIO ABAD DEL CUSCO\\[4pt]}
+    {\small
+      FACULTAD DE INGENIERÍA ELÉCTRICA, ELECTRÓNICA,\\
+      INFORMÁTICA Y MECÁNICA\\[2pt]
+      ESCUELA PROFESIONAL DE INGENIERÍA INFORMÁTICA Y DE SISTEMAS}
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.18\linewidth}
+    \centering
+    \IfFileExists{logos/logo_sistemas.png}
+      {\includegraphics[width=\linewidth]{logos/logo_sistemas.png}}
+      {\fbox{\parbox[c][2.1cm][c]{0.9\linewidth}{\centering Logo\\Escuela}}}
+  \end{minipage}
+
+  \vspace{20pt}
+  \rule{\linewidth}{1.5pt}\\[10pt]
+  {\LARGE\bfseries Trabajo de Investigación\\[6pt]
+    Informe de modelos y márgenes de error\\
+    Estudio del ETF SPY\\[10pt]}
+  \rule{\linewidth}{1.5pt}\\[18pt]
+
+  \begin{tabular}{ll}
+    \textbf{Asignatura:} & Análisis de datos empresariales\\[8pt]
+    \textbf{Integrantes:} & Vitorino Marín, Efraín (160337)\\[4pt]
+                           & Villalobos Usca, Anghelo Jhulino (210180)\\[4pt]
+                           & Roa Limachi, Jhon Nilson (171571)\\[8pt]
+    \textbf{Semestre:} & 2026-II\\
+  \end{tabular}
+
+  \vfill
+  {\small Cusco -- Perú\\2026}
+\end{titlepage}
+
+\begin{abstract}
+Este informe describe los modelos y las once herramientas de análisis disponibles en el proyecto, y resume la evidencia cuantitativa guardada para SPY. El repositorio contiene un estudio de series temporales ejecutado con cierres diarios ajustados de cinco años y una validación walk-forward de 126 observaciones. También contiene clasificadores para el simulador, pero sus entradas son precios sintéticos y no se encontró una evaluación de esos clasificadores frente a cotizaciones reales. Por ello, las métricas de SPY que siguen corresponden al modelo econométrico y no deben atribuirse al ensamble de clasificación.
+\end{abstract}
+
+\section{Objetivo y alcance}
+El objetivo es describir qué modelos se utilizan y cuantificar la diferencia entre los rendimientos observados en el mercado y los pronosticados. La evidencia disponible corresponde al ticker SPY, que representa un ETF que sigue al S\&P 500; las cifras no son resultados de una cartera ni del bot de operaciones. La última observación incluida es del 22 de diciembre de 2026, con 1\,255 cierres diarios.
+
+\section{Modelos del proyecto}
+\subsection{Modelos de clasificación del simulador}
+El ensamble configurable incluye XGBoost, LightGBM y Random Forest. Cada clasificador predice una de tres clases (venta, mantener o compra) a partir de indicadores técnicos, rendimientos recientes, rango, volumen y variables de calendario. El sistema promedia las probabilidades de los modelos habilitados para producir consenso. Estos modelos se entrenan y validan con las velas sintéticas del simulador; por tanto, su precisión no mide desempeño frente a la bolsa real.
+
+\subsection{Modelos econométricos evaluados con SPY}
+Sobre los rendimientos logarítmicos se comparan modelos AR, MA y ARMA; sobre el logaritmo del precio se comparan modelos ARIMA$(p,1,q)$. Se ajusta una cuadrícula con órdenes $p,q\in\{0,1,2,3\}$ y se escoge el modelo de media con menor AIC. Para modelar la volatilidad de sus residuos se comparan GARCH(1,1), GJR-GARCH(1,1) y EGARCH(1,1), con errores $t$ de Student.
+
+En los datos guardados, el modelo de media seleccionado por AIC fue ARMA(3,3) aplicado a rendimientos. El menor AIC entre los modelos de precio fue ARIMA(0,1,0), y el modelo de volatilidad preferido fue GJR-GARCH(1,1). La selección por AIC compara ajuste penalizado dentro de la muestra; por sí sola no demuestra que un modelo vaya a pronosticar mejor fuera de muestra.
+
+\section{Herramientas de análisis (Skills)}
+La aplicación ahora reúne once herramientas en la sección \textit{Skills}. No todas son modelos predictivos: algunas resumen datos, establecen controles o ayudan a explorar escenarios. La Tabla~\ref{tab:skills} resume su propósito y el tipo de información que utilizan.
+
+\small
+\begin{longtable}{p{2.3cm}p{4.8cm}p{7.1cm}}
+\caption{Skills disponibles en la aplicación y alcance de sus datos}\label{tab:skills}\\
+\toprule
+Herramienta & Función & Datos y alcance \\
+\midrule
+\endfirsthead
+\multicolumn{3}{c}{\tablename\ \thetable{} -- continuación}\\
+\toprule
+Herramienta & Función & Datos y alcance \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{Continúa en la página siguiente}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Chart Scanner & Ordena activos e intervalos por señales técnicas y muestra RSI y ADX. & Velas sintéticas del simulador. Es un filtro descriptivo, no una recomendación. \\
+News Monitor & Presenta noticias relacionadas con el símbolo seleccionado. & Titulares de un feed de noticias externo; el tono calculado es una clasificación simple de palabras. \\
+Entry Timer & Cuenta el tiempo de la vela y comprueba señal, validación, escáner y límites antes de habilitar el paso al ejecutor. & Estado y señales del simulador. Las condiciones son reglas de control, no garantía de resultado. \\
+Exit Planner & Calcula niveles de stop y objetivo usando múltiplos del ATR y permite revisar operaciones abiertas. & Precios sintéticos y parámetros elegidos por el usuario; es una herramienta de planificación. \\
+Time Machine & Reproduce una señal en un instante histórico y compara el movimiento posterior. & Historial sintético. Sirve para exploración retrospectiva, no equivale a una prueba con mercado real. \\
+Risk Manager & Resume aciertos, expectativa, factor de beneficio, rachas y caída máxima; permite revisar el uso de límites. & Operaciones del simulador; el historial de ejemplo se puede incluir o excluir. \\
+Budget Manager & Configura objetivo diario, pérdida semanal y presupuesto mensual. & Límites aplicados por el simulador para bloquear nuevas entradas. \\
+Order Executor & Registra una operación manual de compra o venta y muestra las operaciones abiertas. & Ejecución exclusivamente local y simulada; no envía órdenes al bróker. \\
+Price Alerts & Crea alertas cuando el precio cruza un nivel elegido. & Cotizaciones sintéticas revisadas al cierre de cada minuto. \\
+Earnings Analyst & Resume sorpresas de EPS frente a estimaciones y consulta el calendario. & Datos externos de Finnhub; disponibilidad sujeta al proveedor y a la conectividad. \\
+Pelosi Tracker & Resume operaciones declaradas y documentos publicados. & Presentaciones públicas del Congreso; algunos documentos escaneados pueden requerir revisión manual. \\
+\end{longtable}
+
+Estas herramientas complementan el análisis del proyecto, pero no deben confundirse con la evaluación del modelo ARMA/GJR-GARCH de SPY descrita en la sección siguiente. En particular, las señales y el backtest de clasificación del simulador se calculan con datos sintéticos; no constituyen una medición del desempeño de los clasificadores frente a cotizaciones reales.
+
+\section{Comparación del pronóstico con el mercado}
+Se define el rendimiento logarítmico real y su pronóstico para cada sesión como
+\[
+ r_t=\log(P_t/P_{t-1}),\qquad \widehat r_t=\text{pronóstico generado usando solo información anterior a }t.
+\]
+El error es $e_t=r_t-\widehat r_t$. El backtest walk-forward utiliza una ventana expansiva y reestima el modelo cada sesión. Así se compara cada predicción de un día con el rendimiento diario que posteriormente ocurrió.
+
+\begin{table}[ht]
+\centering
+\caption{Resultados fuera de muestra guardados en el proyecto}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X r}
+\toprule
+Métrica & Resultado \\
+\midrule
+Observaciones de prueba & 126 sesiones \\
+Error absoluto medio (MAE) & 0,007516 (0,752\% diario) \\
+Raíz del error cuadrático medio (RMSE) & 0,010987 (1,099\% diario) \\
+Acierto direccional del modelo & 56,35\% \\
+Tasa observada de sesiones al alza & 47,62\% \\
+Referencia ingenua: dirección más frecuente & 52,38\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El acierto direccional supera por 3,97 puntos porcentuales la referencia de predecir siempre la dirección más frecuente en ese bloque. Esto es una ventaja observada en una única ventana de 126 sesiones; no establece significancia estadística ni garantiza que se mantenga en otro periodo. El MAE y el RMSE están expresados en unidades de rendimiento logarítmico; su conversión a porcentaje es una aproximación útil para rendimientos diarios pequeños.
+
+\subsection{Lectura visual de los errores}
+La serie temporal permite ver si el pronóstico acompaña la dirección diaria y dónde aparecen movimientos que el modelo no anticipa. Como los rendimientos observados suelen variar más que los pronosticados, es esperable que el modelo tenga dificultad para capturar saltos bruscos. El gráfico de dispersión evalúa calibración: puntos próximos a la diagonal representan pronósticos de magnitud similar al resultado; los puntos alejados son errores grandes. La nube no prueba por sí misma causalidad ni capacidad predictiva futura.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{figuras/serie_pronosticos.png}
+\caption{Rendimientos logarítmicos diarios observados y pronosticados en las 126 sesiones de prueba.}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.78\linewidth]{figuras/dispersion.png}
+\caption{Dispersión entre pronóstico y valor observado. La línea diagonal representa coincidencia perfecta.}
+\end{figure}
+
+El histograma resume el signo y la concentración de los errores. Un error medio cercano a cero sugeriría poco sesgo promedio, pero no necesariamente errores pequeños: errores positivos y negativos pueden cancelarse. Por eso debe interpretarse junto con MAE y RMSE. El RMSE penaliza más los errores grandes que el MAE, de modo que su diferencia ayuda a detectar la influencia de sesiones extremas.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.82\linewidth]{figuras/distribucion_errores.png}
+\caption{Distribución de errores diarios, calculados como rendimiento realizado menos pronosticado.}
+\end{figure}
+
+\subsection{Pronóstico e incertidumbre}
+La figura de cinco sesiones presenta la trayectoria central y la banda aproximada del 95\%. La banda se ensancha con el horizonte porque se acumula incertidumbre. El valor observado futuro aún no forma parte de este archivo; por eso esta figura es un pronóstico y no una comparación posterior. La banda supone errores gaussianos sobre el rendimiento acumulado y no debe interpretarse como una garantía de cobertura empírica del 95\%.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.88\linewidth]{figuras/pronostico_intervalo.png}
+\caption{Pronóstico central de SPY y banda aproximada de 95\% para las cinco sesiones siguientes al último cierre.}
+\end{figure}
+
+\section{Interpretación para el análisis de datos}
+El flujo analítico del estudio es: transformar cierres en rendimientos logarítmicos; comprobar estacionariedad; comparar especificaciones con AIC; estimar volatilidad condicional; generar predicciones cronológicas sin usar información futura; y contrastarlas con observaciones realizadas. La prueba ADF guardada no rechaza raíz unitaria para el log-precio ($p=0,925$), mientras que sí rechaza raíz unitaria para rendimientos ($p<0,001$). Esto respalda el uso de rendimientos como una serie más estable para el modelado, aunque la estacionariedad no garantiza que las relaciones permanezcan constantes.
+
+La validación walk-forward reduce el riesgo de fuga temporal porque cada predicción se construye con información anterior a su fecha. Aun así, solo se presenta una ventana de prueba. Para una conclusión más sólida convendría repetir la evaluación en varios periodos, reportar intervalos de incertidumbre de las métricas y comparar con referencias adicionales, como pronóstico cero para rendimientos. Asimismo, la selección por AIC se realiza sobre la serie completa antes de la evaluación guardada; una evaluación estrictamente anidada debería repetir la selección de hiperparámetros únicamente dentro de cada ventana de entrenamiento.
+
+El pronóstico guardado para cinco sesiones desde el último cierre dio un rendimiento acumulado central de $-0,041\%$ y una señal neutral. Para la primera sesión, el precio central previsto fue USD 725,78, con banda aproximada del 95\% entre USD 706,72 y USD 745,36. Las fechas generadas son días hábiles y pueden incluir feriados, así que la banda y el calendario son orientativos.
+
+\section{Cómo completar la comparación de la próxima semana}
+Para la comparación de pronóstico contra mercado, se recomienda guardar para cada fecha el precio de cierre observado, el precio previsto antes del cierre y el modelo que produjo la predicción. Si se comparan precios, el error porcentual absoluto por sesión es
+\[
+\operatorname{APE}_t=100\left|\frac{P_t-\widehat P_t}{P_t}\right|,
+\quad \operatorname{MAPE}=\frac{1}{n}\sum_{t=1}^{n}\operatorname{APE}_t.
+\]
+Para evaluar dirección, se compara el signo del rendimiento previsto con el observado. Las métricas deben calcularse sobre las mismas fechas y horizonte, y las predicciones deben registrarse antes de conocer el resultado.
+
+\begin{table}[ht]
+\centering
+\caption{Cinco últimas observaciones del backtest walk-forward guardado}
+\small
+\begin{tabularx}{\linewidth}{l r r r r X}
+\toprule
+Fecha & Real (\%) & Previsto (\%) & Error (pp) & APE (\%) & Modelo \\
+\midrule
+16/12/2026 & 1,0948 & 0,1256 & 0,9692 & 88,53 & ARMA(3,3) \\
+17/12/2026 & 3,2491 & 0,0788 & 3,1703 & 97,58 & ARMA(3,3) \\
+18/12/2026 & 1,4662 & 0,0233 & 1,4429 & 98,41 & ARMA(3,3) \\
+21/12/2026 & 0,5607 & 0,0161 & 0,5446 & 97,12 & ARMA(3,3) \\
+22/12/2026 & -0,7685 & -0,0477 & -0,7208 & 93,79 & ARMA(3,3) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El error de la tabla se calcula como rendimiento real menos rendimiento pronosticado, en puntos porcentuales (pp). El APE se calcula sobre el valor absoluto del rendimiento real. Sus valores altos muestran que, en estos cinco días, el pronóstico quedó cerca de cero mientras los movimientos observados fueron mayores. El APE puede ser inestable cuando el rendimiento real se acerca a cero; por ello se interpreta junto con MAE y RMSE. Estas son las cinco últimas fechas del backtest histórico, no los resultados futuros de la próxima semana.
+
+\section{Limitaciones y conclusión}
+El resultado disponible indica que el ARMA(3,3) superó modestamente la referencia direccional durante el bloque evaluado, mientras que su error medio diario fue aproximadamente 0,75\%. Aún falta comparar, con las mismas observaciones reales, XGBoost, LightGBM y Random Forest; las métricas de esos clasificadores en el simulador no sustituyen esa prueba. La banda de pronóstico es aproximada, y el estudio no incorpora noticias, costos, spreads ni deslizamiento. Estos resultados son descriptivos y no constituyen una recomendación de inversión.
+
+\section*{Fuentes internas del proyecto}
+\begin{itemize}
+  \item \texttt{ml-engine/research/spy\_results/diagnostics.json}: selección, diagnóstico y métricas walk-forward.
+  \item \texttt{ml-engine/research/spy\_results/walk\_forward\_predictions.csv}: predicciones y rendimientos realizados.
+  \item \texttt{ml-engine/research/spy\_results/forecast.csv}: pronóstico de cinco sesiones y bandas.
+  \item \texttt{ml-engine/econometrics/}: implementación de selección, volatilidad y backtest.
+  \item \texttt{README.md}: descripción del simulador y de los clasificadores.
+\end{itemize}
+
+\end{document}
