@@ -18,6 +18,9 @@ services:
       context: .
       dockerfile: ml-engine/Dockerfile
     image: quantia-ml
+    environment:
+      # Earnings Analyst. Free key from finnhub.io; without it only that skill is unavailable.
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s

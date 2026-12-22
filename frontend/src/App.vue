@@ -19,6 +19,7 @@ import {
   UserRound,
   X,
   Menu,
+  Sigma,
 } from 'lucide-vue-next'
 import { api, useTerminal, timeLabel, money, clock } from './data'
 import IQOptionLogin from './components/IQOptionLogin.vue'
@@ -27,9 +28,10 @@ import Stats from './components/Stats.vue'
 import Signal from './components/Signal.vue'
 import Trades from './components/Trades.vue'
 import Controls from './components/Controls.vue'
+import Econometrics from './components/Econometrics.vue'
 const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
-const pages = ['Terminal', 'Modelos IA', 'Backtesting', 'Operaciones', 'Riesgo']
-const icons = [LayoutDashboard, BrainCircuit, ChartSpline, ArrowLeftRight, ShieldCheck]
+const pages = ['Terminal', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo']
+const icons = [LayoutDashboard, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck]
 const page = ref(pages[0]),
   menu = ref(''),
   modal = ref(''),
@@ -211,6 +213,7 @@ onUnmounted(() => {
         <Trades :trades="state.trades" @more="go('Operaciones')" />
       </div>
       <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />
+      <Econometrics v-else-if="page === 'Econometría'" :market="market" />
       <Controls
         v-else
         :key="page"

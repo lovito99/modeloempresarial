@@ -19,6 +19,7 @@ export type Trade = Market & {
   entry: number
   stake: number
   sample: boolean
+  source: 'bot' | 'manual' | 'sample'
 }
 export type Settings = {
   enabled: string[]
@@ -29,15 +30,36 @@ export type Settings = {
   maxLoss: number
   maxOpen: number
   exposure: number
+  dailyTarget?: number
+  weeklyLoss?: number
+  monthlyBudget?: number
+}
+export type Alert = {
+  id: number
+  symbol: string
+  condition: 'above' | 'below'
+  price: number
+  created: string
+  triggered_at: string | null
+  triggered_price: number | null
 }
 export type State = {
   account: 'local'
+  epoch: number
+  alerts: Alert[]
   bot: (Market & { last: number }) | null
   stopped: boolean
   settings: Settings
   trades: Trade[]
   events: { at: string; event: string; details: object }[]
-  portfolio: { balance: number; open: number; daily: number; reserved: number }
+  portfolio: {
+    balance: number
+    open: number
+    daily: number
+    reserved: number
+    weekly: number
+    monthly: number
+  }
 }
 export type Candle = {
   time: number
@@ -50,6 +72,53 @@ export type Candle = {
 export type Prediction = { side: string; confidence: number; accuracy: number }
 export type Analysis = Prediction & { models: (Prediction & { name: string })[]; candles: Candle[] }
 export type Result = { wins: number; trades: number; net: number; drawdown: number; curve: number[] }
+export type MeanModel = {
+  family: string
+  series: 'returns' | 'log_price'
+  order: number[]
+  aic: number
+  bic: number
+}
+export type Adf = { statistic: number; p_value: number; stationary: boolean }
+export type Study = {
+  symbol: string
+  period: number
+  observations: number
+  last: number
+  stationarity: { log_price: Adf; returns: Adf }
+  models: MeanModel[]
+  selected: MeanModel
+  volatility: { name: string; aic: number; bic: number }[]
+  best_volatility: string
+  diagnostics: { ljung_box_mean: number; arch_lm: number; ljung_box_garch: number }
+  backtest: {
+    observations: number
+    refit: number
+    mae: number
+    rmse: number
+    directional_accuracy: number
+    up_rate: number
+    baseline: number
+    beats_baseline: boolean
+    predictions: { time: number; actual: number; predicted: number }[]
+  } | null
+  history: { time: number; close: number }[]
+  forecast: {
+    time: number
+    log_return: number
+    volatility: number
+    price: number
+    lower: number
+    upper: number
+    up_probability: number
+  }[]
+  horizon_return: number
+  direction: 'ALCISTA' | 'BAJISTA' | 'NEUTRAL'
+}
+export function modelName({ family, order: [p, d, q] }: MeanModel) {
+  const args = { AR: [p], MA: [q], ARMA: [p, q], ARIMA: [p, d, q] }[family]
+  return args ? `${family}(${args.join(',')})` : 'Media constante'
+}
 export const direction = (side: string) =>
   side === 'BUY' ? 'Compra' : side === 'SELL' ? 'Venta' : 'Espera'
 export const color = (side: string) =>
@@ -126,3 +195,36 @@ export function useTerminal() {
   })
   return { state, analysis, error, online, symbol, period, market, load }
 }
+
+export type ScanRow = Market & {
+  time: number
+  price: number
+  change: number
+  score: number
+  label: string
+  rsi: number
+  adx: number
+  atr: number
+  flags: string[]
+}
+export const sources = { bot: 'Bot', manual: 'Manual', sample: 'Ejemplo' } as const
+export const usd = (n: number) =>
+  n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n
+export const ago = (seconds: number) => {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - seconds))
+  return s < 3600 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 86400 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d'
+}
+/** Same rules as risk-engine/index.ts, for advice in the browser. The backend decides. */
+export function riskBlock(s: Settings, p: State['portfolio'], stopped: boolean, stake = s.stake) {
+  if (stopped) return 'Parada de emergencia activa'
+  if (p.open >= s.maxOpen) return 'Límite de operaciones simultáneas'
+  if (p.daily - p.reserved - stake < -s.maxLoss) return 'Límite de pérdida diaria'
+  if (p.reserved + stake > (p.balance * s.exposure) / 100) return 'Límite de exposición'
+  if (s.dailyTarget && p.daily >= s.dailyTarget) return 'Objetivo diario alcanzado'
+  if (s.weeklyLoss && p.weekly - p.reserved - stake < -s.weeklyLoss) return 'Límite de pérdida semanal'
+  if (s.monthlyBudget && p.monthly - p.reserved - stake < -s.monthlyBudget)
+    return 'Presupuesto mensual agotado'
+  return null
+}
+export const countdown = (s: number) =>
+  `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`

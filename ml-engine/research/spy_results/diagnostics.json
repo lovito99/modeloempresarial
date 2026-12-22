@@ -1,0 +1,455 @@
+{
+  "ticker": "SPY",
+  "period": "5y",
+  "last_date": "2026-12-22",
+  "observations": 1255,
+  "last": 725.8800048828125,
+  "stationarity": {
+    "log_price": {
+      "statistic": -0.30428197506048843,
+      "p_value": 0.9248956831876832,
+      "lags": 0,
+      "observations": 1254,
+      "critical": {
+        "1%": -3.4355754676859886,
+        "5%": -2.8638475772391665,
+        "10%": -2.5679985805677017
+      },
+      "stationary": false
+    },
+    "returns": {
+      "statistic": -21.804605242908327,
+      "p_value": 0.0,
+      "lags": 2,
+      "observations": 1251,
+      "critical": {
+        "1%": -3.4355880246374304,
+        "5%": -2.8638531175675896,
+        "10%": -2.568001531098063
+      },
+      "stationary": true
+    }
+  },
+  "models": [
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        3,
+        0,
+        3
+      ],
+      "aic": -7734.718230274726,
+      "bic": -7693.6454805051835
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        1,
+        0,
+        1
+      ],
+      "aic": -7734.0769986989935,
+      "bic": -7713.540623814222
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        0,
+        1,
+        0
+      ],
+      "aic": -7734.0094231141375,
+      "bic": -7728.875329392944
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        1,
+        1,
+        1
+      ],
+      "aic": -7733.753410702808,
+      "bic": -7718.351129539229
+    },
+    {
+      "family": "Media",
+      "series": "returns",
+      "order": [
+        0,
+        0,
+        0
+      ],
+      "aic": -7733.677909970114,
+      "bic": -7723.409722527729
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        0,
+        1,
+        1
+      ],
+      "aic": -7732.81917641392,
+      "bic": -7722.550988971534
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        1,
+        1,
+        0
+      ],
+      "aic": -7732.792637210021,
+      "bic": -7722.524449767636
+    },
+    {
+      "family": "MA",
+      "series": "returns",
+      "order": [
+        0,
+        0,
+        1
+      ],
+      "aic": -7732.581625911776,
+      "bic": -7717.179344748198
+    },
+    {
+      "family": "AR",
+      "series": "returns",
+      "order": [
+        1,
+        0,
+        0
+      ],
+      "aic": -7732.549387198083,
+      "bic": -7717.147106034505
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        2,
+        0,
+        1
+      ],
+      "aic": -7732.243859912119,
+      "bic": -7706.573391306154
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        1,
+        0,
+        2
+      ],
+      "aic": -7732.23131293171,
+      "bic": -7706.560844325746
+    },
+    {
+      "family": "MA",
+      "series": "returns",
+      "order": [
+        0,
+        0,
+        3
+      ],
+      "aic": -7732.027194281693,
+      "bic": -7706.356725675729
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        0,
+        1,
+        3
+      ],
+      "aic": -7731.99203835323,
+      "bic": -7711.455663468459
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        2,
+        1,
+        1
+      ],
+      "aic": -7731.940969078764,
+      "bic": -7711.404594193993
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        1,
+        1,
+        2
+      ],
+      "aic": -7731.926520065104,
+      "bic": -7711.390145180333
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        3,
+        1,
+        0
+      ],
+      "aic": -7731.69296489248,
+      "bic": -7711.156590007709
+    },
+    {
+      "family": "AR",
+      "series": "returns",
+      "order": [
+        3,
+        0,
+        0
+      ],
+      "aic": -7731.671162022394,
+      "bic": -7706.000693416429
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        1,
+        0,
+        3
+      ],
+      "aic": -7731.306194272298,
+      "bic": -7700.501631945141
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        3,
+        0,
+        1
+      ],
+      "aic": -7731.271708658258,
+      "bic": -7700.467146331101
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        0,
+        1,
+        2
+      ],
+      "aic": -7731.216440097964,
+      "bic": -7715.814158934385
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        2,
+        1,
+        0
+      ],
+      "aic": -7731.095065945159,
+      "bic": -7715.6927847815805
+    },
+    {
+      "family": "MA",
+      "series": "returns",
+      "order": [
+        0,
+        0,
+        2
+      ],
+      "aic": -7731.0536068955,
+      "bic": -7710.517232010729
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        1,
+        1,
+        3
+      ],
+      "aic": -7731.053413567486,
+      "bic": -7705.382944961522
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        3,
+        1,
+        1
+      ],
+      "aic": -7731.025190309274,
+      "bic": -7705.35472170331
+    },
+    {
+      "family": "AR",
+      "series": "returns",
+      "order": [
+        2,
+        0,
+        0
+      ],
+      "aic": -7730.907852886844,
+      "bic": -7710.371478002073
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        2,
+        0,
+        2
+      ],
+      "aic": -7730.07817658955,
+      "bic": -7699.273614262393
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        2,
+        1,
+        2
+      ],
+      "aic": -7729.760819436454,
+      "bic": -7704.090350830489
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        2,
+        0,
+        3
+      ],
+      "aic": -7729.306157557471,
+      "bic": -7693.367501509121
+    },
+    {
+      "family": "ARMA",
+      "series": "returns",
+      "order": [
+        3,
+        0,
+        2
+      ],
+      "aic": -7729.275296234414,
+      "bic": -7693.336640186064
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        2,
+        1,
+        3
+      ],
+      "aic": -7729.054736531838,
+      "bic": -7698.250174204681
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        3,
+        1,
+        2
+      ],
+      "aic": -7729.025860941598,
+      "bic": -7698.2212986144405
+    },
+    {
+      "family": "ARIMA",
+      "series": "log_price",
+      "order": [
+        3,
+        1,
+        3
+      ],
+      "aic": -7728.519882671342,
+      "bic": -7692.581226622991
+    }
+  ],
+  "selected": {
+    "family": "ARMA",
+    "series": "returns",
+    "order": [
+      3,
+      0,
+      3
+    ],
+    "aic": -7734.718230274726,
+    "bic": -7693.6454805051835
+  },
+  "best_returns": {
+    "family": "ARMA",
+    "series": "returns",
+    "order": [
+      3,
+      0,
+      3
+    ],
+    "aic": -7734.718230274726,
+    "bic": -7693.6454805051835
+  },
+  "best_price": {
+    "family": "ARIMA",
+    "series": "log_price",
+    "order": [
+      0,
+      1,
+      0
+    ],
+    "aic": -7734.0094231141375,
+    "bic": -7728.875329392944
+  },
+  "volatility": [
+    {
+      "name": "GJR-GARCH(1,1)",
+      "aic": 3169.5478184499416,
+      "bic": 3195.218287055906
+    },
+    {
+      "name": "GARCH(1,1)",
+      "aic": 3220.890318455422,
+      "bic": 3241.426693340193
+    },
+    {
+      "name": "EGARCH(1,1)",
+      "aic": 3221.8369823868297,
+      "bic": 3242.373357271601
+    }
+  ],
+  "best_volatility": "GJR-GARCH(1,1)",
+  "diagnostics": {
+    "ljung_box_mean": 0.998113272730358,
+    "arch_lm": 2.0156503969457307e-31,
+    "ljung_box_garch": 0.5068550332432287
+  },
+  "horizon_return": -0.0004113948111750678,
+  "direction": "NEUTRAL",
+  "backtest": {
+    "observations": 126,
+    "refit": 1,
+    "mae": 0.00751633311488871,
+    "rmse": 0.010987039814686905,
+    "directional_accuracy": 0.5634920634920635,
+    "up_rate": 0.47619047619047616,
+    "baseline": 0.5238095238095238,
+    "beats_baseline": true
+  }
+}

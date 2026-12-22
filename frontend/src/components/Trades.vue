@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { ArrowRight, ArrowUpRight, ArrowDownRight, Download, History } from 'lucide-vue-next'
-import { type Trade, money, price, clock, day, timeLabel, symbols, color, direction } from '../data'
+import { type Trade, money, price, clock, day, timeLabel, symbols, color, direction, sources } from '../data'
 import Flags from './Flags.vue'
 const props = defineProps<{ trades: Trade[]; all?: boolean }>()
 defineEmits(['more'])
@@ -12,7 +12,7 @@ const filtered = computed(() =>
   props.trades.filter(
     (t) =>
       (!filter.value || t.symbol === filter.value) &&
-      (!source.value || source.value === (t.sample ? 'sample' : 'bot')),
+      (!source.value || source.value === t.source),
   ),
 )
 function download() {
@@ -26,7 +26,7 @@ function download() {
       t.entry,
       t.stake,
       t.profit,
-      t.sample ? 'Ejemplo' : 'Bot',
+      sources[t.source],
     ].join(','),
   )
   const url = URL.createObjectURL(
@@ -62,6 +62,7 @@ function download() {
           <option value="">Todo origen</option>
           <option value="sample">Ejemplo</option>
           <option value="bot">Bot</option>
+          <option value="manual">Manual</option>
         </select>
         <button class="secondary" @click="download"><Download :size="16" />CSV</button>
       </div>
@@ -107,7 +108,7 @@ function download() {
                 >{{ t.profit === null ? 'Abierta' : t.profit > 0 ? 'Ganada' : 'Perdida' }}</span
               >
             </td>
-            <td v-if="all">{{ t.sample ? 'Ejemplo' : 'Bot' }}</td>
+            <td v-if="all">{{ sources[t.source] }}</td>
           </tr>
         </tbody>
       </table>

@@ -1,0 +1,4 @@
+# Dependencias del motor (statsmodels, arch, scipy, pandas…) más las del estudio con datos reales.
+-r ../requirements.txt
+yfinance>=0.2.60
+matplotlib>=3.8

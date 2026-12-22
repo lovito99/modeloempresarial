@@ -1,0 +1,133 @@
+/* Shared layout of the 11 skills. Scoped under .skill so it never leaks to other pages. */
+.skill {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.skill .box {
+  padding: 24px;
+  min-width: 0;
+}
+.skill .two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+.skill h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.skill h3 {
+  font-size: 13px;
+  margin: 20px 0 6px;
+  color: var(--muted);
+}
+.skill p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 12px 0;
+}
+.skill .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.skill label {
+  font-size: 13px;
+  font-weight: 550;
+}
+.skill label input:not([type='checkbox']),
+.skill label select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+}
+.skill .metric {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.skill .table-wrap {
+  overflow-x: auto;
+}
+.skill table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.skill th,
+.skill td {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.skill th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.skill td.num,
+.skill th.num {
+  text-align: right;
+}
+.skill tr.clickable {
+  cursor: pointer;
+}
+.skill tr.clickable:hover {
+  background: #f7f9fd;
+}
+.skill .bar {
+  height: 7px;
+  border-radius: 7px;
+  background: #edf1f7;
+  overflow: hidden;
+  min-width: 70px;
+}
+.skill .bar i {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 7px;
+}
+.skill .bar i.negative {
+  background: #e5484d;
+}
+.skill .bar i.positive {
+  background: #16a34a;
+}
+.skill .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.skill .state {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  text-align: center;
+}
+.skill .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+@media (max-width: 860px) {
+  .skill .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .skill .box {
+    padding: 18px;
+  }
+}

@@ -28,10 +28,30 @@ export async function transaction<T>(fn: (client: Client, account: Account) => P
 export async function audit(c: Client, event: string, details: object = {}) {
   await c.query('INSERT INTO audit(event,details) VALUES ($1,$2)', [event, details])
 }
+// Idempotent schema changes for volumes created by an older init.sql.
+export async function migrate() {
+  await db.query(`
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'bot';
+UPDATE trades SET source='sample' WHERE sample AND source<>'sample';
+-- Manual orders may share a candle with the bot; the bot still opens one trade per candle.
+ALTER TABLE trades DROP CONSTRAINT IF EXISTS trades_symbol_period_started_key;
+CREATE UNIQUE INDEX IF NOT EXISTS trades_bot_candle ON trades(symbol,period,started) WHERE source='bot';
+CREATE TABLE IF NOT EXISTS alerts (
+  id serial PRIMARY KEY, symbol text NOT NULL,
+  condition text NOT NULL CHECK (condition IN ('above','below')),
+  price double precision NOT NULL CHECK (price>0),
+  created timestamptz DEFAULT now() NOT NULL,
+  triggered_at timestamptz, triggered_price double precision
+);`)
+}
+const since = (unit: string) =>
+  `EXTRACT(epoch FROM date_trunc('${unit}',now() AT TIME ZONE 'UTC'))`
 export async function portfolio(c: Client): Promise<Portfolio> {
   return (
     await c.query<Portfolio>(`SELECT 10000+COALESCE(sum(profit),0) balance,
  COALESCE(sum(profit) FILTER (WHERE expiry>=EXTRACT(epoch FROM date_trunc('day',now() AT TIME ZONE 'UTC'))),0) daily,
+ COALESCE(sum(profit) FILTER (WHERE expiry>=${since('week')}),0) weekly,
+ COALESCE(sum(profit) FILTER (WHERE expiry>=${since('month')}),0) monthly,
  count(*) FILTER (WHERE profit IS NULL)::int AS open,COALESCE(sum(stake) FILTER (WHERE profit IS NULL),0) reserved FROM trades`)
   ).rows[0]
 }
