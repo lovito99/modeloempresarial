@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { History, Play } from 'lucide-vue-next'
 import {
@@ -65,7 +66,7 @@ const chart = computed(() => {
     split: x(past.length - 1),
   }
 })
-const pct = (n: number) => (n >= 0 ? '+' : '') + (n * 100).toFixed(3) + '%'
+const pct = (n: number) => (n >= 0 ? '+' : '') + (n * 100).toFixed(4) + '%'
 </script>
 <template>
   <div class="two">

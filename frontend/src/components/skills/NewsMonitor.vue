@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { Newspaper, RefreshCw, ExternalLink } from 'lucide-vue-next'
 import { symbols, ago } from '../../data'

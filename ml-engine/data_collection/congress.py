@@ -74,7 +74,10 @@ def transactions(text):
     text = re.sub(r"^D\s+:\s*(.*)$", mark, text, flags=re.M)
     rows = []
     for i, chunk in enumerate(text.split("\x1e")):
-        match = ROW.search(" ".join(chunk.split()))
+        flat = " ".join(chunk.split())
+        # A line break inside an amount ("$15,\n001") must not split the number.
+        flat = re.sub(r"(\$[\d,]*\d,) (\d{3})", r"\1\2", flat)
+        match = ROW.search(flat)
         if not match:
             continue
         asset, owner = match["asset"].strip(), match["owner"] or ""
@@ -86,6 +89,8 @@ def transactions(text):
                 rows[-1]["description"] = (rows[-1]["description"] + " " + tail).strip()
         ticker = TICKER.search(asset)
         low, high = amount_range(" ".join(match["amount"].split()))
+        if low < 1001 or (high is not None and high < low):
+            low = high = None  # Official ranges start at $1,001: anything else is a misread.
         rows.append(dict(
             owner=OWNERS[owner], asset=TICKER.sub("", asset).strip(" -"),
             ticker=ticker.group(1) if ticker else None, kind=match["kind"],
@@ -114,7 +119,7 @@ def summary(rows):
         s = by_ticker.setdefault(r["ticker"], dict(ticker=r["ticker"], asset=r["asset"], buys=0,
                                                    sells=0, amount_min=0, last=r["date"]))
         s["buys" if r["type"] == "Compra" else "sells"] += r["type"] != "Canje"
-        s["amount_min"] += r["amount_min"]
+        s["amount_min"] += r["amount_min"] or 0
         s["last"] = max(s["last"], r["date"])
     return sorted(by_ticker.values(), key=lambda s: (-s["amount_min"], s["ticker"]))
 

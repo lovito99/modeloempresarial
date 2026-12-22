@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref } from 'vue'
 import { ChartColumn, Search } from 'lucide-vue-next'
 import { useRemote } from './remote'

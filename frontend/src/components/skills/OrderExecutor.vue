@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { Send, ArrowUpRight, ArrowDownRight } from 'lucide-vue-next'
 import {

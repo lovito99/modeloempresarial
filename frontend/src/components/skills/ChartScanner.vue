@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { ScanSearch, RefreshCw } from 'lucide-vue-next'
 import { periods, price, timeLabel, type Market, type ScanRow } from '../../data'

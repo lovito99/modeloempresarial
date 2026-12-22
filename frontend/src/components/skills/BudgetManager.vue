@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { PiggyBank } from 'lucide-vue-next'
 import { api, money, type State } from '../../data'

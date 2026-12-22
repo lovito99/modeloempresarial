@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import {
   LayoutDashboard,
   BrainCircuit,
@@ -20,6 +20,7 @@ import {
   X,
   Menu,
   Sigma,
+  Sparkles,
 } from 'lucide-vue-next'
 import { api, useTerminal, timeLabel, money, clock } from './data'
 import IQOptionLogin from './components/IQOptionLogin.vue'
@@ -29,9 +30,11 @@ import Signal from './components/Signal.vue'
 import Trades from './components/Trades.vue'
 import Controls from './components/Controls.vue'
 import Econometrics from './components/Econometrics.vue'
+import Skills from './components/Skills.vue'
+import type { Market } from './data'
 const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
-const pages = ['Terminal', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo']
-const icons = [LayoutDashboard, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck]
+const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo']
+const icons = [LayoutDashboard, Sparkles, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck]
 const page = ref(pages[0]),
   menu = ref(''),
   modal = ref(''),
@@ -72,6 +75,26 @@ async function bot(action: string) {
     busy.value = false
   }
 }
+function openMarket(m: Market) {
+  symbol.value = m.symbol
+  period.value = m.period
+  go('Terminal')
+}
+// Price Alerts: browser notification for alerts fired while the page is open.
+const notified = new Set<number>()
+watch(
+  () => state.value?.alerts,
+  (alerts, before) => {
+    for (const a of alerts ?? []) {
+      if (!a.triggered_at || notified.has(a.id)) continue
+      notified.add(a.id)
+      if (before && typeof Notification !== 'undefined' && Notification.permission === 'granted')
+        new Notification('Alerta de precio · ' + a.symbol, {
+          body: `${a.condition === 'above' ? 'Subió a' : 'Bajó a'} ${a.triggered_price}`,
+        })
+    }
+  },
+)
 function closeMenus() {
   menu.value = ''
 }
@@ -214,6 +237,16 @@ onUnmounted(() => {
       </div>
       <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />
       <Econometrics v-else-if="page === 'Econometría'" :market="market" />
+      <Skills
+        v-else-if="page === 'Skills'"
+        :state="state"
+        :market="market"
+        :analysis="analysis"
+        :time="Math.floor(time)"
+        @reload="load"
+        @open="openMarket"
+        @go="go"
+      />
       <Controls
         v-else
         :key="page"

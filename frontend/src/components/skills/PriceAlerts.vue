@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed, watch } from 'vue'
 import { BellRing, Trash2 } from 'lucide-vue-next'
 import { api, price, symbols, type ScanRow, type State } from '../../data'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { computed } from 'vue'
 import { Timer, Check, X, Send } from 'lucide-vue-next'
 import {

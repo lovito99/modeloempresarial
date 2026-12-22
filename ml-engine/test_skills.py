@@ -102,6 +102,14 @@ class CongressTest(unittest.TestCase):
         self.assertEqual(tickers[0]["ticker"], "BE")
         self.assertEqual(tickers[0]["buys"], 4)
 
+    def test_split_amount_is_rejoined_or_dropped(self):
+        row = ("SP Versant Media Group, Inc. - Class A Common Stock (VSNT) [ST] E 01/02/2026 "
+               "01/02/2026 $15,\n001 - $50,000\nD          : Spinoff.")
+        text = "header $200?\n" + row
+        self.assertEqual(congress.transactions(text)[0]["amount_min"], 15001)
+        broken = text.replace("$15,\n001 - $50,000", "$15")
+        self.assertIsNone(congress.transactions(broken)[0]["amount_min"])
+
     def test_amount_ranges(self):
         self.assertEqual(congress.amount_range("$1,001 - $15,000"), (1001, 15000))
         self.assertEqual(congress.amount_range("Over $50,000,000"), (50000000, None))

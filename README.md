@@ -33,6 +33,26 @@ También puedes abrir el mismo inicio de sesión desde **Simulador local → Cue
 6. En **Econometría**, elige activo, intervalo y horizonte (1 a 20 velas). El motor compara por AIC modelos AR, MA y ARMA sobre los rendimientos logarítmicos y ARIMA(p,1,q) sobre el log-precio, y estima la volatilidad con GARCH, GJR-GARCH y EGARCH (t de Student) sobre los residuos del modelo elegido. Muestra el pronóstico con banda aproximada del 95%, las pruebas ADF, los diagnósticos de residuos y un backtest walk-forward a una vela frente a la dirección más frecuente. El primer cálculo tarda unos segundos y se reutiliza hasta el siguiente cierre. Este estudio no alimenta al bot.
 7. En **Operaciones**, filtra por origen para aislar las decisiones del bot y descarga el CSV. La campana muestra los últimos 100 eventos de auditoría.
 
+## Skills
+
+La pestaña **Skills** reúne 11 herramientas. Las marcadas como *real* consultan fuentes públicas externas; las demás trabajan solo con el simulador local.
+
+| # | Skill | Qué hace |
+| --- | --- | --- |
+| 01 | Chart Scanner | Analiza los 4 pares en los 5 intervalos con medias, MACD, RSI, ADX, ATR y Bollinger, y los ordena por puntuación técnica. Al pulsar una fila se abre en la terminal. |
+| 02 | News Monitor *(real)* | Muestra titulares de los últimos 7 días del RSS de Google Noticias con un tono alcista o bajista estimado por palabras clave. |
+| 03 | Entry Timer | Cuenta atrás hasta el cierre de la vela y lista de comprobación: señal, precisión, escáner, RSI, límites y ventana de 15 s. |
+| 04 | Exit Planner | Seguimiento de las operaciones abiertas hasta su vencimiento y niveles de stop y objetivo calculados por ATR. |
+| 05 | Time Machine | Reentrena los modelos con los datos disponibles en un momento pasado (hasta 7 días antes del inicio de la cuenta) y compara su señal con lo que ocurrió después. |
+| 06 | Risk Manager | Tasa de acierto frente al punto de equilibrio, esperanza, factor de beneficio, caída máxima, rachas, Kelly y uso de cada límite. |
+| 07 | Budget Manager | Objetivo diario, pérdida semanal máxima y presupuesto mensual en UTC. Al alcanzarse se bloquean nuevas entradas del bot y manuales. Con 0 la regla queda desactivada. |
+| 08 | Order Executor | Órdenes manuales de compra o venta en el simulador local, con confirmación y los mismos límites que el bot. Sin dinero real. |
+| 09 | Price Alerts | Alertas de precio sobre el cierre de 1 minuto, con un máximo de 20 activas. Se registran en la campana y, si das permiso, como notificación del navegador. |
+| 10 | Earnings Analyst *(real)* | BPA real frente al estimado, tasa de sorpresas y calendario de los próximos 7 días. Usa la API de Finnhub y requiere `FINNHUB_API_KEY`. |
+| 11 | Pelosi Tracker *(real)* | Operaciones declaradas en los Periodic Transaction Reports oficiales de la Cámara de EE. UU. Busca por apellido. Las operaciones se declaran hasta 45 días después de realizarse. |
+
+Para Earnings Analyst, crea una clave gratuita en [Finnhub](https://finnhub.io), copia `.env.example` como `.env`, completa `FINNHUB_API_KEY` y ejecuta `docker compose up -d ml`. Si una fuente externa falla, el skill muestra el error y nunca inventa datos. El resto de la terminal sigue funcionando sin conexión.
+
 ## Datos y comportamiento
 
 - La cuenta parte de USD 10,000 y trae 128 operaciones de ejemplo. Estas cuentan en las estadísticas y en el resultado diario. El historial de ejemplo no procede de los modelos. Los gráficos pequeños resumen saldo acumulado, beneficio móvil de 12 operaciones, actividad por bloques de 8 horas y acierto acumulado.
@@ -100,4 +120,4 @@ Usa Ctrl+C en cada terminal para detener su proceso. Desde `backend`, ejecuta `n
 
 ## Alcance
 
-El adaptador de IQ Option solo declara su estado desconectado. La carpeta de producción mantiene la ejecución real deshabilitada. LSTM, datos externos, noticias, optimización con Optuna, Redis y registro de modelos con MLflow quedan para fases posteriores.
+Las fuentes externas de News Monitor, Earnings Analyst y Pelosi Tracker no alimentan al bot ni a los modelos. El adaptador de IQ Option solo declara su estado desconectado. La carpeta de producción mantiene la ejecución real deshabilitada. LSTM, datos externos, noticias, optimización con Optuna, Redis y registro de modelos con MLflow quedan para fases posteriores.

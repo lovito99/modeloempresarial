@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref } from 'vue'
 import { ShieldCheck } from 'lucide-vue-next'
 import { money, type State } from '../../data'

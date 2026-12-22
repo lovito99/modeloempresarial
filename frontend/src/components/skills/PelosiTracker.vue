@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref } from 'vue'
 import { Landmark, ExternalLink, Search } from 'lucide-vue-next'
 import { usd } from '../../data'
@@ -11,7 +12,7 @@ type Transaction = {
   type: string
   date: string
   notified: string
-  amount_min: number
+  amount_min: number | null
   amount_max: number | null
   description: string
 }
@@ -27,7 +28,8 @@ const input = ref('Pelosi'),
   member = ref('Pelosi')
 const { data, error, busy } = useRemote<Tracker>(() => 'congress?' + new URLSearchParams({ member: member.value }))
 const kinds: Record<string, string> = { ST: 'Acción', OP: 'Opción', AB: 'Activo privado', GS: 'Bono público', EF: 'ETF', OT: 'Otro' }
-const range = (t: Transaction) => usd(t.amount_min) + (t.amount_max ? ' – ' + usd(t.amount_max) : '+')
+const range = (t: Transaction) =>
+  t.amount_min === null ? 'Ver informe' : usd(t.amount_min) + (t.amount_max ? ' – ' + usd(t.amount_max) : '+')
 function search() {
   if (/^[A-Za-zÁÉÍÓÚáéíóúÑñ' -]{2,40}$/.test(input.value.trim())) member.value = input.value.trim()
 }
@@ -63,7 +65,7 @@ const tone = (type: string) => (type === 'Compra' ? 'positive' : type.startsWith
                   <td>{{ t.asset }}</td>
                   <td class="num positive">{{ t.buys }}</td>
                   <td class="num negative">{{ t.sells }}</td>
-                  <td class="num">{{ usd(t.amount_min) }}</td>
+                  <td class="num">{{ t.amount_min ? usd(t.amount_min) : '—' }}</td>
                   <td>{{ t.last }}</td>
                 </tr>
               </tbody>

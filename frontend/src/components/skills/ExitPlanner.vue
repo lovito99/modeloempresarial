@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineOptions({ inheritAttrs: false })
 import { ref, computed, watch } from 'vue'
 import { LogOut } from 'lucide-vue-next'
 import {
