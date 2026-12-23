@@ -41,6 +41,10 @@ services:
       PGDATABASE: quantia
       PGPASSWORD: ${POSTGRES_PASSWORD:-demo-local}
       ML_URL: http://ml:8000
+    # Deriv and other backend settings. Optional: without it the Deriv page explains the setup.
+    env_file:
+      - path: ./backend/.env
+        required: false
     depends_on:
       database:
         condition: service_healthy

@@ -10,4 +10,7 @@ export PGPASSWORD="${POSTGRES_PASSWORD:-demo-local}"
 export ML_URL=http://127.0.0.1:18081
 export API_HOST=127.0.0.1
 
+# Deriv and other secrets from ../.env, if present.
+if [ -f ../.env ]; then set -a; . ../.env; set +a; fi
+
 exec tsx watch src/index.ts

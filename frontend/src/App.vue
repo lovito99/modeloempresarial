@@ -21,6 +21,8 @@ import {
   Menu,
   Sigma,
   Sparkles,
+  PlugZap,
+  Database,
 } from 'lucide-vue-next'
 import { api, useTerminal, timeLabel, money, clock } from './data'
 import IQOptionLogin from './components/IQOptionLogin.vue'
@@ -32,10 +34,12 @@ import Controls from './components/Controls.vue'
 import Econometrics from './components/Econometrics.vue'
 import Skills from './components/Skills.vue'
 import SkillsSummary from './components/SkillsSummary.vue'
+import DerivDemo from './components/DerivDemo.vue'
+import RealData from './components/RealData.vue'
 import type { Market } from './data'
 const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
-const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo']
-const icons = [LayoutDashboard, Sparkles, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck]
+const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo', 'Datos reales', 'Deriv DEMO']
+const icons = [LayoutDashboard, Sparkles, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck, Database, PlugZap]
 const page = ref(pages[0]),
   menu = ref(''),
   modal = ref(''),
@@ -44,6 +48,17 @@ const message = ref(''),
   busy = ref(false),
   time = ref(Date.now() / 1000)
 const isHome = computed(() => page.value === pages[0])
+// Return from the Deriv sign-in: /?deriv=ok or /?deriv=error&message=...
+const derivNotice = ref<{ ok: boolean; text: string }>()
+{
+  const q = new URLSearchParams(location.search)
+  if (q.has('deriv')) {
+    const ok = q.get('deriv') === 'ok'
+    derivNotice.value = { ok, text: ok ? 'Sesión de Deriv iniciada.' : (q.get('message') ?? 'No se pudo iniciar sesión.').slice(0, 300) }
+    page.value = 'Deriv DEMO'
+    history.replaceState(null, '', location.pathname)
+  }
+}
 const seen = ref(localStorage.getItem('lastSeen') ?? '')
 const updated = computed(() => state.value?.events[0]?.at ?? '')
 let timer: number
@@ -184,6 +199,7 @@ onUnmounted(() => {
           </button>
           <div class="popover account" v-if="menu === 'account'">
             <button @click="open('Saldo local')"><Check :size="16" />Simulador local</button>
+            <button @click="go('Deriv DEMO')"><PlugZap :size="16" />DEMO de Deriv (API)</button>
             <a href="/iqoption"><ArrowUpRight :size="16" />DEMO de IQ Option</a>
             <button @click="open('Cuenta REAL')"><LogIn :size="16" />Cuenta REAL</button>
           </div>
@@ -251,6 +267,8 @@ onUnmounted(() => {
       </div>
       <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />
       <Econometrics v-else-if="page === 'Econometría'" :market="market" />
+      <DerivDemo v-else-if="page === 'Deriv DEMO'" :notice="derivNotice" />
+      <RealData v-else-if="page === 'Datos reales'" />
       <Skills
         v-else-if="page === 'Skills'"
         :state="state"

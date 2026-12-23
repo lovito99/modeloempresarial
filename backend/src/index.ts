@@ -1,3 +1,4 @@
+import './env.js'
 import express from 'express'
 import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
@@ -35,6 +36,34 @@ import {
 import { production } from '../../execution-engine/production/index.js'
 import { blockReason } from '../../risk-engine/index.js'
 import { riskReport } from '../../risk-engine/report.js'
+import {
+  deriv,
+  DerivError,
+  derivCandles,
+  derivOrder,
+  migrateDeriv,
+  order as derivBuy,
+  required as derivRequired,
+  settleDeriv,
+  status as derivStatus,
+  trades as derivTrades,
+  login as derivLogin,
+  callback as derivCallback,
+  forget as derivLogout,
+} from './deriv.js'
+import {
+  instruments as dataInstruments,
+  runs as dataRuns,
+  series as dataSeries,
+  seriesQuery,
+  startCollector,
+  summary as dataSummary,
+  sync as dataSync,
+  track as dataTrack,
+  trackInput,
+  train as dataTrain,
+  trainInput,
+} from './marketdata.js'
 
 const app = express()
 app.use(express.json({ limit: '16kb' }))
@@ -259,9 +288,106 @@ app.get('/api/earnings', async (req, res) => {
 app.get('/api/congress', async (req, res) => {
   res.json(await ml('/congress', member.parse(req.query), 90000))
 })
+// Deriv · DEMO account only. Credentials stay in the backend environment.
+app.get('/api/deriv/status', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  res.json(await derivStatus())
+})
+// OAuth 2.0 + PKCE. The browser navigates here; the code is exchanged only on the server.
+app.get('/api/deriv/login', (req, res) => {
+  const { signup } = z.strictObject({ signup: z.enum(['0', '1']).default('0') }).parse(req.query)
+  res.redirect(302, derivLogin(signup === '1'))
+})
+app.get('/api/deriv/callback', async (req, res) => {
+  const q = z
+    .object({ code: z.string().max(2048), state: z.string().max(256), error: z.string().max(200), error_description: z.string().max(500) })
+    .partial()
+    .parse(req.query)
+  try {
+    await derivCallback(q)
+    res.redirect(302, '/?deriv=ok')
+  } catch (e) {
+    const message = e instanceof DerivError ? e.message : 'No se pudo completar el inicio de sesión'
+    if (!(e instanceof DerivError)) console.error(e)
+    res.redirect(302, '/?deriv=error&message=' + encodeURIComponent(message))
+  }
+})
+app.post('/api/deriv/logout', async (req, res) => {
+  z.strictObject({}).parse(req.body)
+  await derivLogout()
+  broadcast()
+  res.json({ ok: true })
+})
+app.get('/api/deriv/symbols', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  const list = await derivRequired().symbols()
+  res.json(
+    list
+      .filter((s) => ['forex', 'synthetic_index'].includes(s.market) && !s.is_trading_suspended)
+      .map((s) => ({
+        symbol: s.underlying_symbol,
+        name: s.underlying_symbol_name,
+        market: s.market,
+        open: s.exchange_is_open === 1,
+        pip: s.pip_size,
+      })),
+  )
+})
+app.get('/api/deriv/candles', async (req, res) => {
+  const { symbol, period } = derivCandles.parse(req.query)
+  res.json(await derivRequired().candles(symbol, period))
+})
+app.get('/api/deriv/trades', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  res.json(await derivTrades())
+})
+app.post('/api/deriv/order', async (req, res) => {
+  const input = derivOrder.parse(req.body)
+  const a = await account()
+  if (a.stopped) throw new DerivError('Parada de emergencia activa')
+  const receipt = await derivBuy(input, a.settings.maxOpen)
+  broadcast()
+  res.json(receipt)
+})
+// Real market data (Deriv public feed) stored in market_candles, and models trained on it.
+app.get('/api/data/summary', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  res.json(await dataSummary())
+})
+app.get('/api/data/instruments', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  res.json(await dataInstruments())
+})
+app.get('/api/data/candles', async (req, res) => {
+  const q = seriesQuery.parse(req.query)
+  res.json(await dataSeries(q.source, q.symbol, q.period, q.limit))
+})
+app.post('/api/data/track', async (req, res) => {
+  const { symbol, tracked } = trackInput.parse(req.body)
+  await dataTrack(symbol, tracked)
+  res.json({ ok: true })
+})
+app.post('/api/data/sync', async (req, res) => {
+  z.strictObject({}).parse(req.body)
+  res.json(await dataSync())
+})
+app.post('/api/data/train', async (req, res) => {
+  const input = trainInput.parse(req.body)
+  const result = await dataTrain(input, await account(), ml)
+  broadcast()
+  res.json(result)
+})
+app.get('/api/data/runs', async (req, res) => {
+  z.strictObject({}).parse(req.query)
+  res.json(await dataRuns())
+})
 app.use(((e, _req, res, _next) => {
   if (e instanceof z.ZodError || e instanceof SyntaxError) {
     res.status(400).json({ error: 'Revisa los parámetros proporcionados' })
+    return
+  }
+  if (e instanceof DerivError) {
+    res.status(502).json({ error: e.message })
     return
   }
   if (e instanceof SourceError) {
@@ -273,6 +399,7 @@ app.use(((e, _req, res, _next) => {
 }) as express.ErrorRequestHandler)
 
 await migrate()
+await migrateDeriv()
 const server = app.listen(3000, process.env.API_HOST ?? '0.0.0.0', () => {
   console.log('Backend listo en http://localhost:3000/api/health')
 })
@@ -294,7 +421,12 @@ async function loop() {
       console.error(e)
       return false
     })
-    const changed = (await tick()) || alerted
+    const settled = await settleDeriv(now()).catch((e) => {
+      // Deriv is independent of the simulator: a failure must never stop the local bot.
+      console.error('Deriv', e.message)
+      return false
+    })
+    const changed = (await tick()) || alerted || settled
     if (changed || minute !== Math.floor(now() / 60)) {
       minute = Math.floor(now() / 60)
       broadcast()
@@ -319,3 +451,5 @@ await transaction(async (c, a) => {
   }
 })
 void loop()
+if (deriv) console.log('Deriv DEMO configurado')
+startCollector(broadcast)

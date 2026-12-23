@@ -9,13 +9,20 @@ CREATE TABLE account (
   bot jsonb,
   stopped boolean DEFAULT false NOT NULL
 );
-CREATE TABLE candles (
-  symbol text NOT NULL, period int NOT NULL, ts bigint NOT NULL,
-  open double precision, high double precision, low double precision, close double precision, volume int,
-  PRIMARY KEY(symbol,period,ts)
+-- Candles of every source: 'synthetic' (local generator) and 'deriv' (real prices via API).
+-- The backend adds the `candles` view, the instrument catalogue and model runs (store.ts).
+CREATE TABLE market_candles (
+  source text NOT NULL CHECK (source IN ('synthetic','deriv')),
+  symbol text NOT NULL,
+  period int NOT NULL CHECK (period IN (1,5,15,30,60)),
+  ts bigint NOT NULL,
+  open double precision NOT NULL, high double precision NOT NULL,
+  low double precision NOT NULL, close double precision NOT NULL,
+  volume int,
+  PRIMARY KEY (source, symbol, period, ts)
 );
 \if :use_timescale
-SELECT create_hypertable('candles','ts',chunk_time_interval => 604800::bigint);
+SELECT create_hypertable('market_candles','ts',chunk_time_interval => 604800::bigint);
 \endif
 CREATE TABLE trades (
   id serial PRIMARY KEY, symbol text NOT NULL, period int NOT NULL,

@@ -43,7 +43,74 @@ CREATE TABLE IF NOT EXISTS alerts (
   created timestamptz DEFAULT now() NOT NULL,
   triggered_at timestamptz, triggered_price double precision
 );`)
+  await db.query(SCHEMA_V2)
 }
+
+/**
+ * Market data v2: one candle table for every source, an instrument catalogue, the collection
+ * state of each series and the history of model runs. Idempotent; the old `candles` table is
+ * moved into `market_candles` once and replaced by a compatible view.
+ */
+export const SCHEMA_V2 = `
+CREATE TABLE IF NOT EXISTS market_candles (
+  source text NOT NULL CHECK (source IN ('synthetic','deriv')),
+  symbol text NOT NULL,
+  period int NOT NULL CHECK (period IN (1,5,15,30,60)),
+  ts bigint NOT NULL,
+  open double precision NOT NULL, high double precision NOT NULL,
+  low double precision NOT NULL, close double precision NOT NULL,
+  volume int,
+  PRIMARY KEY (source, symbol, period, ts)
+);
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_class WHERE relname='candles' AND relkind='r') THEN
+    INSERT INTO market_candles(source,symbol,period,ts,open,high,low,close,volume)
+    SELECT 'synthetic',symbol,period,ts,open,high,low,close,volume FROM candles
+    WHERE open IS NOT NULL AND high IS NOT NULL AND low IS NOT NULL AND close IS NOT NULL
+    ON CONFLICT DO NOTHING;
+    DROP TABLE candles;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_class WHERE relname='candles') THEN
+    CREATE VIEW candles AS
+      SELECT symbol, period, ts, open, high, low, close, volume FROM market_candles WHERE source='synthetic';
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS instruments (
+  source text NOT NULL,
+  symbol text NOT NULL,
+  name text NOT NULL,
+  market text NOT NULL,
+  submarket text,
+  pip_size double precision,
+  tracked boolean NOT NULL DEFAULT false,
+  updated timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source, symbol)
+);
+CREATE TABLE IF NOT EXISTS market_series (
+  source text NOT NULL,
+  symbol text NOT NULL,
+  period int NOT NULL,
+  backfilled boolean NOT NULL DEFAULT false,
+  last_sync timestamptz,
+  last_error text,
+  PRIMARY KEY (source, symbol, period)
+);
+CREATE TABLE IF NOT EXISTS model_runs (
+  id serial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  kind text NOT NULL CHECK (kind IN ('clasificacion','econometria')),
+  source text NOT NULL,
+  symbol text NOT NULL,
+  period int NOT NULL,
+  samples int NOT NULL,
+  first_ts bigint NOT NULL,
+  last_ts bigint NOT NULL,
+  config jsonb NOT NULL,
+  metrics jsonb NOT NULL,
+  result jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS model_runs_series ON model_runs(source, symbol, period, at DESC);`
 const since = (unit: string) =>
   `EXTRACT(epoch FROM date_trunc('${unit}',now() AT TIME ZONE 'UTC'))`
 export async function portfolio(c: Client): Promise<Portfolio> {
@@ -57,7 +124,8 @@ export async function portfolio(c: Client): Promise<Portfolio> {
 }
 export async function saveCandles(c: Client, m: Market, candles: unknown[]) {
   await c.query(
-    `INSERT INTO candles SELECT $1,$2,time,open,high,low,close,volume FROM jsonb_to_recordset($3)
+    `INSERT INTO market_candles(source,symbol,period,ts,open,high,low,close,volume)
+ SELECT 'synthetic',$1,$2,time,open,high,low,close,volume FROM jsonb_to_recordset($3)
  AS x(time bigint,open float8,high float8,low float8,close float8,volume int) ON CONFLICT DO NOTHING`,
     [m.symbol, m.period, JSON.stringify(candles)],
   )

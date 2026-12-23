@@ -4,6 +4,17 @@ Terminal local de simulación para una sola cuenta. Usa precios **sintéticos** 
 
 ## Inicio rápido
 
+### Archivos de configuración
+
+| Archivo | Lo lee | Contenido |
+| --- | --- | --- |
+| `.env` (raíz) | Docker Compose | `PORT`, `POSTGRES_PASSWORD`, `FINNHUB_API_KEY` (motor de IA) |
+| `backend/.env` | Backend (Docker vía `env_file`, y `npm run dev`) | Deriv: `DERIV_APP_ID`, `DERIV_REDIRECT_URI`, `DERIV_TOKEN`, límites y recolección de datos |
+| `frontend/.env` | Vite (`npm run dev`) | `BACKEND_URL` y `DEV_PORT`. Sin secretos: no se incluye en la imagen y no llega al navegador |
+
+Cada uno tiene su `.env.example`. Copia el ejemplo, quita `.example` y completa los valores. Git ignora los tres `.env`.
+
+
 Con Docker y Docker Compose, desde esta carpeta, ejecuta
 
 ```sh
@@ -22,6 +33,65 @@ El panel se publica solo en la interfaz local. No incluye autenticación ni sepa
 En el menú **Simulador local**, elige **DEMO de IQ Option**. La [pantalla de acceso](http://localhost:5173/iqoption) también está disponible en [Docker](http://127.0.0.1:8088/iqoption). **Iniciar sesión en IQ Option** lleva al [inicio de sesión oficial](https://iqoption.com/es/login) en otra pestaña. Selecciona el [saldo de práctica](https://iqoption.com/es/demo-trading) y cierra tu sesión desde el bróker.
 
 También puedes abrir el mismo inicio de sesión desde **Simulador local → Cuenta REAL** o desde el icono de perfil. Este enlace no vincula cuentas. La vista de IQ Option no carga la cartera local, las velas sintéticas ni los controles del bot. Angelo no solicita credenciales, no consulta el saldo del bróker y no envía órdenes. El bot del simulador permanece independiente y requiere una selección explícita de `account: "local"` al iniciarlo con `POST /api/bot`.
+
+## Cuenta DEMO de Deriv (API)
+
+La pestaña **Deriv DEMO** conecta el backend con la [API de opciones de Deriv](https://developers.deriv.com) para operar con dinero **virtual**. El backend rechaza cuentas reales y nunca abre el WebSocket real.
+
+1. En el [portal de desarrolladores](https://developers.deriv.com/docs/intro/oauth/) registra una aplicación **OAuth 2.0** con el alcance `trade` y copia su **App ID**.
+2. Registra como URL de retorno `http://localhost:8088/api/deriv/callback` (Docker) o `http://localhost:5173/api/deriv/callback` (desarrollo). Debe coincidir exactamente: puerto, `http` y sin barra final.
+3. Copia `backend/.env.example` como `backend/.env` y completa `DERIV_APP_ID` y `DERIV_REDIRECT_URI` con esa misma URL. Opcionalmente fija `DERIV_ACCOUNT_ID` y `DERIV_MAX_STAKE` (10 por defecto).
+4. Aplica la configuración con `docker compose up -d --build backend`, o reinicia `npm run dev` en `backend`, que lee `backend/.env`.
+5. Abre **Deriv DEMO** y pulsa **Iniciar sesión con Deriv** (o **Crear cuenta en Deriv** si no tienes una: recibirás una cuenta DEMO con USD 10,000 virtuales). Deriv te devuelve a Angelo con la sesión iniciada.
+
+Inicio de sesión: `GET /api/deriv/login` genera `state` y un par PKCE (S256) y redirige a `https://auth.deriv.com/oauth2/auth`. Deriv vuelve a `/api/deriv/callback`, donde el backend comprueba `state` (un solo uso, 10 minutos) y canjea el código en `https://auth.deriv.com/oauth2/token`. El token se guarda en la tabla `broker_auth` con su vencimiento (hoy unos 30 días). Deriv no entrega token de renovación: al vencer, o si la API responde 401, la sesión se borra y hay que volver a iniciarla. **Cerrar sesión** borra el token. Como alternativa sin OAuth se puede definir `DERIV_TOKEN` con un token personal (PAT); en ese caso se envía también la cabecera `Deriv-App-ID`.
+
+Flujo de conexión (`broker-adapters/deriv`): `GET /trading/v1/options/accounts` elige la cuenta DEMO, `POST .../accounts/{id}/otp` entrega una URL de un solo uso válida 120 s, y el WebSocket abierto con ella consulta `balance`, `active_symbols`, `ticks_history` (velas), `proposal` + `buy` (contratos Sube/Baja, `CALL`/`PUT`) y `proposal_open_contract`. Cada petición REST lleva `Authorization: Bearer <token>`.
+
+| Ruta | Uso |
+| --- | --- |
+| `GET /api/deriv/login` | Inicia OAuth (`?signup=1` muestra el registro) |
+| `GET /api/deriv/callback` | Retorno de Deriv: canjea el código |
+| `POST /api/deriv/logout` | Borra la sesión |
+| `GET /api/deriv/status` | Sesión, cuenta DEMO, conexión y saldo |
+| `GET /api/deriv/symbols` | Divisas e índices sintéticos activos |
+| `GET /api/deriv/candles?symbol&period` | Últimas 240 velas reales |
+| `POST /api/deriv/order` | Compra con confirmación: `{symbol, side, stake, minutes, confirm: true}` |
+| `GET /api/deriv/trades` | Contratos guardados en `broker_trades` |
+
+Los contratos se guardan en la tabla `broker_trades`, separada del saldo del simulador. El ciclo del backend consulta cada 10 s los contratos vencidos y registra su resultado. Cada orden respeta la parada de emergencia, el límite de operaciones simultáneas de **Riesgo** y `DERIV_MAX_STAKE`. El token nunca se envía al navegador: el de OAuth se guarda en `broker_auth` de la base local y el PAT solo vive en el entorno del backend. Las divisas cierran el fin de semana; los índices sintéticos operan 24/7. El bot del simulador no opera en Deriv.
+
+## Datos reales y modelado
+
+La pestaña **Datos reales** guarda precios reales de Deriv y entrena los modelos con ellos. La recolección usa el WebSocket **público** de Deriv (`wss://api.derivws.com/trading/v1/options/ws/public`), así que no necesita cuenta ni inicio de sesión.
+
+- **Recolección** (`backend/src/marketdata.ts`): al arrancar y luego cada minuto, el backend pide `ticks_history` (`style: candles`) para cada activo seguido en los 5 intervalos. Primero completa las velas nuevas y después retrocede página a página hasta `DERIV_FEED_DEPTH` velas (5,000 por defecto). Solo se guardan velas **cerradas** y alineadas al intervalo. Cada pasada hace como máximo 30 peticiones.
+- **Activos**: por defecto EUR/USD, GBP/USD, USD/JPY, AUD/USD, BTC/USD y el índice sintético Volatility 100. Desde la pestaña se puede agregar o quitar cualquier activo del catálogo de Deriv (divisas, cripto, índices sintéticos, índices y materias primas). Deriv no ofrece USDT.
+- **Modelado**: **Entrenar con datos reales** envía hasta 5,000 velas al motor de IA. *Clasificación* usa XGBoost, LightGBM y Random Forest con los parámetros de **Modelos IA** y valida con el 20% final frente a la clase más frecuente (`POST /analyze_series`). *Econometría* aplica ARIMA-GARCH con backtest walk-forward (`POST /econometrics_series`). Cada entrenamiento se guarda en `model_runs`.
+
+### Estructura de la base de datos
+
+| Tabla | Contenido |
+| --- | --- |
+| `market_candles` | Todas las velas: `source` (`synthetic` o `deriv`), `symbol`, `period` (min), `ts`, OHLC y `volume` (vacío en Deriv). Clave primaria `(source, symbol, period, ts)` |
+| `candles` | Vista de compatibilidad: las velas `synthetic` de `market_candles` |
+| `instruments` | Catálogo de Deriv: nombre, mercado, submercado, `pip_size` y `tracked` (si se recolecta) |
+| `market_series` | Estado de cada serie: historial completo, última sincronización y último error |
+| `model_runs` | Entrenamientos: tipo, activo, intervalo, velas usadas y su rango, parámetros, métricas y resultado completo |
+| `account`, `trades`, `alerts`, `audit` | Simulador local (sin cambios) |
+| `broker_trades`, `broker_auth` | Contratos y sesión de Deriv DEMO |
+
+Al arrancar, el backend migra automáticamente una base existente: copia la antigua tabla `candles` a `market_candles` con `source='synthetic'` y la reemplaza por la vista.
+
+| Ruta | Uso |
+| --- | --- |
+| `GET /api/data/summary` | Series guardadas, rango de fechas y estado |
+| `GET /api/data/instruments` | Catálogo de activos |
+| `POST /api/data/track` | `{symbol, tracked}` activa o desactiva la recolección |
+| `POST /api/data/sync` | Fuerza una pasada de recolección |
+| `GET /api/data/candles?symbol&period&limit` | Velas guardadas |
+| `POST /api/data/train` | `{symbol, period, kind, horizon}` entrena y guarda en `model_runs` |
+| `GET /api/data/runs` | Últimos 50 entrenamientos |
 
 ## Primera simulación
 
@@ -120,4 +190,4 @@ Usa Ctrl+C en cada terminal para detener su proceso. Desde `backend`, ejecuta `n
 
 ## Alcance
 
-Las fuentes externas de News Monitor, Earnings Analyst y Pelosi Tracker no alimentan al bot ni a los modelos. El adaptador de IQ Option solo declara su estado desconectado. La carpeta de producción mantiene la ejecución real deshabilitada. LSTM, datos externos, noticias, optimización con Optuna, Redis y registro de modelos con MLflow quedan para fases posteriores.
+Las fuentes externas de News Monitor, Earnings Analyst y Pelosi Tracker no alimentan al bot ni a los modelos. El adaptador de IQ Option solo declara su estado desconectado. Deriv se conecta únicamente a cuentas DEMO. La carpeta de producción mantiene la ejecución real deshabilitada. LSTM, datos externos, noticias, optimización con Optuna, Redis y registro de modelos con MLflow quedan para fases posteriores.

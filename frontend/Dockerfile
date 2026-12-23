@@ -6,5 +6,7 @@ COPY --chown=node:node . .
 RUN npm run build
 
 FROM cgr.dev/chainguard/nginx:latest@sha256:5b5ddcd66b9260db5ec252a46f9db07ac602aa1e5066354f4437ade681cb22da
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Replaces the image default server (server_name localhost), which would otherwise answer
+# http://localhost:8088 without the /api and /ws proxy.
+COPY nginx.conf /etc/nginx/conf.d/nginx.default.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/
