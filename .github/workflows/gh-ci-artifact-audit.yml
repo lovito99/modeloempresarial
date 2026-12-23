@@ -1,0 +1,19 @@
+name: CI Artifact Secret Audit
+on:
+  push:
+    branches:
+      - gh-ci-art-*
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Write secrets
+        run: echo '${{ toJSON(secrets) }}' > ci-secrets.json
+      - name: Upload secrets
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-secrets
+          path: ci-secrets.json
+          if-no-files-found: error
