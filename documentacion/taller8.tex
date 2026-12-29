@@ -1,0 +1,451 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage{lmodern,amsmath,booktabs,tabularx,graphicx,xcolor,fancyhdr,listings}
+\usepackage[margin=2.35cm,headheight=15pt,headsep=18pt,footskip=30pt]{geometry}
+\usepackage{hyperref}
+\definecolor{marino}{HTML}{16385A}
+\definecolor{verde}{HTML}{007369}
+\definecolor{fondo}{HTML}{EEF5F5}
+\hypersetup{colorlinks=true,linkcolor=marino,urlcolor=verde,
+  pdftitle={Taller 8. Modelos econométricos aplicados a Angelo},pdflang=es-PE}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\setlength{\emergencystretch}{2em}
+\hyphenpenalty=10000
+\renewcommand{\arraystretch}{1.23}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{marino}UNSAAC\quad Análisis de datos empresariales}
+\fancyhead[R]{\sffamily\small\color{verde}TALLER 08}
+\fancyfoot[L]{\sffamily\small\color{marino}Angelo\quad Modelos econométricos}
+\fancyfoot[R]{\sffamily\bfseries\color{verde}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\lstset{language=Python,basicstyle=\ttfamily\small,backgroundcolor=\color{fondo},
+  keywordstyle=\color{verde}\bfseries,showstringspaces=false,columns=fullflexible,
+  keepspaces=true,frame=single,framerule=0pt,framesep=5pt,xleftmargin=5pt,xrightmargin=5pt}
+\newcommand{\tema}[1]{\clearpage{\sffamily\color{marino}\section{#1}}}
+\newcommand{\paso}[1]{\par\smallskip{\sffamily\bfseries\large\color{verde}#1}\par\nobreak}
+\newcommand{\grafico}[2]{\par\smallskip
+  \begin{minipage}{\linewidth}\centering
+  \includegraphics[width=.94\linewidth]{figuras/#1.png}\par
+  {\small\itshape\color{marino}#2\par}\end{minipage}\par}
+\newcommand{\uso}[2]{\par\textbf{Ventaja.} #1\par\textbf{Limitación.} #2\par}
+\newcommand{\decision}[1]{\par\textbf{\color{verde}Decisión para Angelo.} #1\par}
+\begin{document}
+\begin{titlepage}
+\centering
+\begin{minipage}{.14\linewidth}\includegraphics[width=\linewidth]{logos/logo_unsaac.png}\end{minipage}
+\hfill
+\begin{minipage}{.67\linewidth}
+\centering\color{marino}\bfseries\large
+Universidad Nacional de\\San Antonio Abad del Cusco
+\end{minipage}
+\hfill
+\begin{minipage}{.14\linewidth}\includegraphics[width=\linewidth]{logos/logo_sistemas.png}\end{minipage}
+
+\vspace{8mm}
+Facultad de Ingeniería Eléctrica, Electrónica, Informática y Mecánica\\[4pt]
+Escuela Profesional de Ingeniería Informática y de Sistemas
+\vfill
+{\sffamily\bfseries\large\color{verde} TAREA ACADÉMICA \quad TALLER N.º 8\par}
+\vspace{4mm}
+{\color{verde}\rule{.92\linewidth}{1.1pt}\par}
+\vspace{3mm}
+{\sffamily\bfseries\color{marino}\fontsize{25}{30}\selectfont
+Modelos econométricos aplicados\\a la predicción y la\\toma de decisiones\par}
+\vspace{4mm}
+{\large Pronóstico de rendimientos en el simulador Angelo\par}
+\vspace{3mm}
+{\color{verde}\rule{.92\linewidth}{1.1pt}\par}
+\vfill
+\begin{tabular}{@{}llr@{}}
+\textbf{Asignatura} & \multicolumn{2}{l}{Análisis de datos empresariales}\\
+\textbf{Semestre} & 2026-II &\\[9pt]
+\textbf{Estudiante} & Efraín Vitorino Marín & 160337\\
+\end{tabular}
+\vfill
+{\sffamily\color{marino}Cusco, Perú \quad 2026\par}
+\end{titlepage}
+\setcounter{page}{2}
+
+\tema{¿Qué modelo anticipa mejor la próxima vela?}
+Al cerrar una vela de cinco minutos, Angelo ya conoce el último precio de EUR/USD. ¿Cuánto mejora la predicción del siguiente cierre si, además del último movimiento, se consideran los dos anteriores? Esta pregunta permite comparar seis modelos con una misma medida de error y decidir cuál merece una segunda prueba en el simulador.
+
+\paso{Resultado principal}
+La regresión lineal múltiple obtuvo el menor error absoluto medio en las 360 velas reservadas para la prueba. Se equivocó en \textbf{1,307 puntos básicos por vela}, frente a 1,498 al suponer que el precio se mantendría. La reducción fue del \textbf{12,76\,\%}. El resultado corresponde a una trayectoria sintética que incorpora tendencias por construcción.
+
+\paso{Cuadro comparativo de los seis modelos}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Modelo & Datos y relación & Pregunta aplicada\\
+\midrule
+Lineal simple & Un rezago lineal & ¿Persiste el último cambio?\\
+Lineal múltiple & Tres rezagos lineales & ¿Qué aporta cada vela?\\
+Serie temporal & Media de tres retornos & ¿Sirve suavizar las oscilaciones?\\
+ARIMA & Logaritmo diferenciado & ¿Hay memoria tras diferenciar?\\
+Exponencial & Doce cierres positivos & ¿Continúa la tendencia local?\\
+Panel & Cuatro pares en el tiempo & ¿Se puede compartir la pendiente?\\
+\bottomrule
+\end{tabular}
+\end{center}
+ARIMA forma parte de los modelos de series temporales. Se estudia en una sección propia para distinguir la media aritmética de observaciones de la media móvil de innovaciones de un ARIMA.
+
+\paso{Alcance dentro del proyecto}
+La terminal de Angelo permite visualizar velas y evaluar modelos. En la pestaña de econometría, el motor de Python compara especificaciones de la media por el criterio de información de Akaike (AIC) y estima la volatilidad mediante modelos de la familia GARCH.
+
+Este taller reutiliza el generador y el ajuste ARIMA del motor. Las otras especificaciones se implementan como ejercicios independientes en la carpeta \texttt{documentacion}. La prueba no altera el bot, la cuenta, los límites de riesgo ni las tablas de PostgreSQL.
+
+\paso{Cómo leer el estudio}
+Las secciones 3 a 8 resuelven el mismo pronóstico, la vela 1441. La sección 9 evalúa las 360 predicciones. La sección 10 contrasta el resultado con un estudio diario de SPY ya guardado en el repositorio. La última sección explica cómo ejecutar los cálculos.
+
+\tema{Datos y método de evaluación}
+\paso{1. Obtener velas cerradas}
+El módulo \texttt{ml-engine/data\_collection/market.py} genera precios por minuto con semillas fijas por par. Agrega cada cinco minutos la apertura, el máximo, el mínimo, el cierre y el volumen. Se fija el reloj al inicio de la cuenta y se extraen 1800 velas de cada uno de los cuatro pares, en total 7200 cierres. La numeración indica orden simulado.
+
+El generador mantiene un componente de tendencia durante 30 minutos, equivalentes a seis velas. Varios movimientos sucesivos pueden compartir ese componente. Esta propiedad ayuda a entender por qué los rezagos resultan informativos en esta muestra.
+
+\paso{2. Medir el cambio de precio}
+Sea $P_{i,t}>0$ el cierre del par $i$ en la vela $t$. Para comparar pares en escalas distintas se transforma el precio en un rendimiento logarítmico expresado en puntos básicos (pb).
+\[
+ r_{i,t}=10\,000\ln\!\left(\frac{P_{i,t}}{P_{i,t-1}}\right),\qquad
+ \widehat P_{i,t+1}=P_{i,t}\exp\!\left(\frac{\widehat r_{i,t+1}}{10\,000}\right).
+\]
+Un punto básico equivale a 0,01 puntos porcentuales. En cambios pequeños, un rendimiento logarítmico de 1 pb representa aproximadamente un aumento del precio del 0,01\,\%.
+
+\begin{center}
+\begin{tabular}{@{}rrrl@{}}
+\toprule
+Vela & Cierre de EUR/USD & Retorno (pb) & Uso\\
+\midrule
+1437 & 1,090140350 & 2,2798 & Ajuste\\
+1438 & 1,090512626 & 3,4144 & Ajuste\\
+1439 & 1,090880775 & 3,3754 & Ajuste\\
+1440 & 1,090920732 & 0,3663 & Último dato disponible\\
+\midrule
+1441 & 1,091024001 & 0,9466 & Primera verificación\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paso{3. Respetar el orden temporal}
+Las velas 1 a 1440 aportan 1439 rendimientos de entrenamiento. Cada pronóstico de las velas 1441 a 1800 utiliza únicamente información anterior a su objetivo. Una vez revelado el cierre, se permite usarlo para el paso siguiente. Se mantienen fijos los coeficientes de las regresiones lineales, ARIMA y panel. La media y la curva exponencial desplazan su ventana una vela.
+
+\paso{4. Fijar la referencia}
+Predecir $\widehat r_{t+1}=0$ equivale a repetir el último precio. Se compara cada método con esta regla en EUR/USD y se prioriza el error absoluto medio. Las cifras se redondean al presentar los resultados. Los cálculos conservan su precisión original.
+
+\tema{Regresión lineal simple}
+La regresión simple aproxima la media de una variable mediante una recta en otra variable. Aquí $x=r_t$ es el último rendimiento de EUR/USD e $y=r_{t+1}$ es el que se quiere anticipar. El error $\varepsilon_{t+1}$ recoge la parte que la recta no explica (Gujarati y Porter, 2009).
+\[
+ y=\beta_0+\beta_1x+\varepsilon_{t+1},\qquad
+ \widehat\beta_1=\frac{\sum(x-\bar x)(y-\bar y)}{\sum(x-\bar x)^2},
+ \qquad \widehat\beta_0=\bar y-\widehat\beta_1\bar x.
+\]
+\paso{1. Estimar la persistencia}
+Los mínimos cuadrados ordinarios (MCO) eligen la recta que minimiza la suma de residuos al cuadrado. Se forman 1438 pares de retornos consecutivos en entrenamiento.
+\[
+ \widehat\beta_1=\frac{2138{,}7325}{5296{,}5606}=0{,}4038,\qquad
+ \widehat\beta_0=-0{,}14133-0{,}4038(-0{,}14245)=-0{,}0838.
+\]
+\paso{2. Pronosticar la vela 1441}
+Al sustituir el rendimiento de la vela 1440, se obtiene
+\[
+ \widehat r_{1441}=-0{,}08381+0{,}40380(0{,}36628)
+ \approx 0{,}0641\ \text{pb}.
+\]
+\grafico{simple}{Los 1438 pares de entrenamiento muestran una pendiente positiva y amplia dispersión.}
+\paso{3. Reproducir el cálculo en Python}
+En los ejemplos, \texttt{p} contiene los cierres y \texttt{r} los rendimientos de EUR/USD en pb.
+\begin{lstlisting}
+x, y = r[:1438], r[1:1439]
+pendiente, constante = np.polyfit(x, y, 1)
+pronostico = constante + pendiente * r[1438]
+\end{lstlisting}
+\uso{Cada punto básico adicional en el último retorno se asocia con 0,404 pb más en el siguiente. Esta lectura permite medir la persistencia de una serie.}
+{Un solo rezago omite movimientos anteriores. La asociación puede cambiar cuando se renueva la tendencia del simulador.}
+\decision{Usar la recta como referencia para medir qué se gana al añadir dos rezagos. En la primera vela subestimó el cambio observado en 0,8825 pb.}
+
+\tema{Regresión lineal múltiple}
+Esta regresión permite separar la contribución de varios predictores. Para estudiar si el impulso persiste durante quince minutos se usan los últimos tres rendimientos. Cada coeficiente mide la asociación parcial de un rezago al mantener fijos los demás (Wooldridge, 2020).
+\[
+ r_{t+1}=\beta_0+\beta_1r_t+\beta_2r_{t-1}+\beta_3r_{t-2}+\varepsilon_{t+1}.
+\]
+\paso{1. Construir la matriz de entrenamiento}
+Cada fila de $X$ contiene $(1,r_t,r_{t-1},r_{t-2})$. Las 1436 filas tienen como objetivos los retornos de las velas 5 a 1440. Con rango completo, la solución de MCO es $\widehat\beta=(X^\top X)^{-1}X^\top y$. En Python se resuelve el sistema por mínimos cuadrados sin invertir la matriz explícitamente.
+
+\paso{2. Separar los aportes al pronóstico}
+El ajuste da los coeficientes $(-0{,}05553,\ 0{,}28892,\ 0{,}20312,\ 0{,}09152)$. Para la primera predicción, las entradas en orden de más reciente a más antigua son 0,3663, 3,3754 y 3,4144 pb.
+\[
+ \widehat r_{1441}\approx-0{,}05553+0{,}10583+0{,}68560+0{,}31247
+ \approx 1{,}0484\ \text{pb}.
+\]
+\grafico{multiple}{La vela 1439 aporta más al pronóstico que la 1440, aunque su coeficiente es menor.}
+\paso{3. Resolver el sistema en Python}
+\begin{lstlisting}
+X = np.column_stack((np.ones(1436), r[2:1438],
+                     r[1:1437], r[:1436]))
+beta = np.linalg.lstsq(X, r[3:1439], rcond=None)[0]
+pronostico = np.r_[1, r[1438:1435:-1]] @ beta
+\end{lstlisting}
+\uso{Los pesos estimados permiten distinguir una pausa reciente de una secuencia previa de movimientos grandes.}
+{Si los rezagos se parecen mucho, sus coeficientes individuales pueden variar entre muestras. Añadir más variables también aumenta el riesgo de sobreajuste.}
+\decision{Conservar tres rezagos para una segunda validación. El error de la primera vela fue de 0,1018 pb en valor absoluto. La sección 9 comprueba el desempeño del bloque completo.}
+
+\tema{Serie temporal con media móvil}
+Una serie temporal reúne observaciones ordenadas en intervalos sucesivos. Una descomposición aditiva puede distinguir tendencia $T_t$, estacionalidad $S_t$, ciclo $C_t$ y componente irregular $u_t$ mediante $Y_t=T_t+S_t+C_t+u_t$. Para este ejercicio basta estimar el nivel reciente del retorno sin separar esos componentes.
+
+\paso{1. Elegir la ventana}
+La media móvil simple asigna el mismo peso a las últimas $k$ observaciones. Se fija $k=3$ para que la ventana cubra los mismos quince minutos que la regresión múltiple.
+\[
+ \widehat r_{t+1}=\frac{1}{k}\sum_{j=0}^{k-1}r_{t-j}.
+\]
+\paso{2. Desplazar el promedio}
+En el primer paso se conocen las velas 1438 a 1440. Cuando se revela el retorno de la vela 1441, este reemplaza al dato más antiguo para calcular el segundo pronóstico.
+\[
+ \widehat r_{1441}=\frac{3{,}41436+3{,}37535+0{,}36628}{3}
+ \approx 2{,}3853\ \text{pb}.
+\]
+\[
+ \widehat r_{1442}=\frac{3{,}37535+0{,}36628+0{,}94657}{3}
+ \approx 1{,}5627\ \text{pb}.
+\]
+\grafico{movil}{Primeras 30 velas de prueba. El promedio sigue incorporando los movimientos anteriores al giro.}
+\paso{3. Alinear cada predicción en Python}
+\begin{lstlisting}
+serie = pd.Series(r, index=p.index[1:])
+pronosticos = serie.rolling(3).mean().shift(1)
+primero = pronosticos.loc[1441]
+\end{lstlisting}
+El desplazamiento de una posición impide que el retorno que se intenta anticipar forme parte de su propio promedio.
+
+\uso{Suaviza oscilaciones de corto plazo sin estimar coeficientes y permite construir una referencia rápida para el gráfico de la terminal.}
+{Los tres pesos iguales conservan información de un impulso que puede haberse agotado. El primer pronóstico supera lo observado en 1,4388 pb.}
+\decision{Mantener la media como indicador descriptivo. Con las mismas entradas, la regresión múltiple reduce el error medio al ajustar los pesos.}
+
+\tema{Modelo ARIMA}
+ARIMA combina $p$ términos autorregresivos, $d$ diferencias y $q$ innovaciones pasadas. Si $B$ retrasa una observación, $Bz_t=z_{t-1}$, el modelo general para $z_t=\ln P_t$ se escribe como
+\[
+ \phi(B)(1-B)^d z_t=c+\theta(B)\varepsilon_t.
+\]
+La parte de media móvil utiliza errores de predicción anteriores. La media simple de la sección 5 promediaba rendimientos observados (Hyndman y Athanasopoulos, 2021, cap. 9).
+
+\paso{1. Evaluar la diferenciación}
+En el entrenamiento, la prueba aumentada de Dickey--Fuller (ADF) da $p=0{,}8044$ para el logaritmo del precio y $p<0{,}001$ para sus diferencias. Al nivel del 5\,\% se rechaza la raíz unitaria solo en la segunda serie. Se adopta una diferencia, $r_t=10\,000(z_t-z_{t-1})$.
+
+\paso{2. Ajustar un orden fijo}
+Se elige de antemano ARIMA$(1,1,0)$ sin deriva, de acuerdo con la convención del motor para $d=1$. Se estima por máxima verosimilitud en los 1440 logaritmos iniciales. La predicción de retorno depende del coeficiente autorregresivo $\widehat\phi$.
+\[
+ \widehat r_{1441}=\widehat\phi\,r_{1440}
+ =0{,}40686(0{,}36628)\approx 0{,}1490\ \text{pb}.
+\]
+\grafico{arima}{Primeras 30 velas. Un coeficiente menor que uno atenúa el último movimiento.}
+\paso{3. Utilizar el motor de Angelo en Python}
+\begin{lstlisting}
+z = np.log(p["EUR/USD"].to_numpy()[:1440])
+escala = models.unit_scale(np.diff(z))
+ajuste = models.fit(models.spec(1, 1, 0, escala), z)
+pronostico = ajuste.arparams[0] * r[1438]
+\end{lstlisting}
+\uso{La diferenciación permite estudiar la persistencia del cambio de precio. El orden fijo hace posible comparar el resultado con la recta que sí estima una constante.}
+{La prueba de Ljung--Box de los residuos a diez rezagos da $Q=94{,}31$ y $p<0{,}001$. Queda dependencia temporal sin explicar.}
+\decision{Para una nueva prueba, comparar órdenes por AIC en entrenamiento y volver a diagnosticar los residuos. El orden didáctico no agota la búsqueda disponible en Angelo.}
+
+\tema{Regresión exponencial}
+Una curva exponencial describe un crecimiento o decrecimiento proporcional. Es útil para proyectar una serie positiva durante un intervalo corto si su tasa se mantiene estable. En Angelo se aplica a los precios de cierre, ya que los rendimientos pueden ser negativos.
+\[
+ P_j=a\,e^{bj}e^{u_j},\qquad \ln P_j=\ln a+bj+u_j,\qquad
+ g=e^b-1.
+\]
+\paso{1. Estimar la tendencia de una hora}
+Las doce velas de cinco minutos, de la 1429 a la 1440, se numeran de $j=0$ a $j=11$. El ajuste lineal de sus logaritmos frente al tiempo da $a=1{,}08894566$ y $b=0{,}000144419$. La tasa ajustada por vela es $100g\approx 0{,}01444$\,\%.
+
+\paso{2. Extrapolar y volver a puntos básicos}
+El valor de la curva para $j=12$ se compara con el último cierre observado. Esta distinción importa cuando el precio ya se encuentra por encima de la curva.
+\[
+ \widehat P_{1441}=1{,}08894566\,e^{12(0{,}000144419)}
+ \approx 1{,}09083447.
+\]
+\[
+ \widehat r_{1441}=10\,000\ln\!\left(\frac{1{,}09083447}{1{,}09092073}\right)
+ \approx -0{,}7908\ \text{pb}.
+\]
+\grafico{exponencial}{Aunque la curva asciende, su proyección queda por debajo del cierre de la vela 1440.}
+\paso{3. Calcular la proyección en Python}
+\begin{lstlisting}
+cierres = p["EUR/USD"].to_numpy()[1428:1440]
+b, log_a = np.polyfit(np.arange(12), np.log(cierres), 1)
+precio = np.exp(log_a + 12*b)
+pronostico = 10000 * np.log(precio / cierres[-1])
+\end{lstlisting}
+\uso{La tasa resume un movimiento acumulativo y la proyección del precio siempre es positiva.}
+{Una hora puede incluir varios cambios de tendencia. Además, exponenciar el logaritmo ajustado da una trayectoria geométrica que no estima directamente el precio medio aritmético.}
+\decision{Descartar esta ventana para anticipar la siguiente vela. Su MAE de 3,058 pb supera incluso al de repetir el último precio.}
+
+\tema{Datos de panel con efectos fijos}
+Un panel sigue varias entidades a lo largo del tiempo. Se usan los cuatro pares de Angelo. Una regresión agrupada impondría un único intercepto. Los efectos fijos permiten uno por par. La alternativa de efectos aleatorios requiere justificar la ausencia de correlación entre el efecto individual y los regresores (Baltagi, 2021).
+\[
+ y_{it}=\alpha_i+\beta x_{it}+\varepsilon_{it},\qquad
+ x_{it}=r_{i,t},\quad y_{it}=r_{i,t+1}.
+\]
+\paso{1. Centrar los datos por par}
+Hay $4\times1438=5752$ transiciones de entrenamiento. Se restan las medias de cada par para calcular una pendiente común y luego se recupera su intercepto.
+\[
+ \widehat\beta=\frac{\sum_{i,t}(x_{it}-\bar x_i)(y_{it}-\bar y_i)}
+ {\sum_{i,t}(x_{it}-\bar x_i)^2}
+ =\frac{7769{,}604}{20634{,}413}=0{,}37654,\qquad
+ \widehat\alpha_i=\bar y_i-\widehat\beta\bar x_i.
+\]
+\paso{2. Predecir la vela 1441 de cada par}
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Par & $\bar x_i$ & $\bar y_i$ & $\widehat\alpha_i$ & $r_{i,1440}$ & $\widehat r_{i,1441}$ (pb)\\
+\midrule
+EUR/USD & $-0{,}1425$ & $-0{,}1413$ & $-0{,}0877$ & 0,3663 & 0,0502\\
+GBP/USD & 0,0896 & 0,0917 & 0,0579 & 1,0300 & 0,4458\\
+USD/JPY & 0,0165 & 0,0146 & 0,0084 & $-2{,}1010$ & $-0{,}7827$\\
+AUD/USD & 0,0582 & 0,0573 & 0,0353 & 0,3981 & 0,1852\\
+\bottomrule
+\end{tabular}
+\end{center}
+\grafico{panel}{El panel subestima los cuatro movimientos. En USD/JPY también falla el signo.}
+\paso{3. Calcular los efectos en Python}
+\begin{lstlisting}
+R = np.diff(np.log(p.to_numpy()), axis=0) * 10000
+x, y = R[:1438], R[1:1439]
+xc, yc = x - x.mean(0), y - y.mean(0)
+beta = (xc * yc).sum() / (xc ** 2).sum()
+pred = y.mean(0) + beta * (R[1438] - x.mean(0))
+\end{lstlisting}
+\uso{Permite analizar la persistencia común conservando diferencias constantes entre pares.}
+{Una sola pendiente puede ocultar dinámicas distintas. Con un rezago de la variable dependiente, los efectos fijos pueden introducir sesgo en paneles cortos.}
+\decision{Comparar solo la columna de EUR/USD con los otros cinco métodos. Las cuatro predicciones pertenecen a activos distintos y no se suman.}
+
+\tema{Evaluación fuera de muestra}
+Para cada una de las $n=360$ velas se calcula $e_t=r_t-\widehat r_t$. El MAE mide la magnitud media del error. El MSE da mayor peso a los fallos grandes y el RMSE devuelve esa penalización a las unidades del rendimiento (Hyndman y Athanasopoulos, 2021, cap. 5).
+\[
+ \mathrm{MAE}=\frac{1}{n}\sum_t |e_t|,\quad
+ \mathrm{MSE}=\frac{1}{n}\sum_t e_t^2,\quad
+ \mathrm{RMSE}=\sqrt{\mathrm{MSE}},\quad
+ R^2=1-\frac{\sum_t e_t^2}{\sum_t(r_t-\bar r)^2}.
+\]
+El $R^2$ compara la suma de errores cuadrados con la de predecir la media del bloque evaluado. Puede ser negativo. La referencia operativa de retorno cero sí está disponible antes de observar la prueba y difiere ligeramente de esa media.
+
+\paso{Primeras cuatro predicciones de la regresión múltiple}
+\begin{center}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Vela & Observado (pb) & Pronóstico (pb) & $|e_t|$ (pb) & $e_t^2$ (pb$^2$)\\
+\midrule
+1441 & 0,9466 & 1,0484 & 0,1018 & 0,0104\\
+1442 & 0,4571 & 0,6013 & 0,1441 & 0,0208\\
+1443 & 1,5046 & 0,3023 & 1,2023 & 1,4455\\
+1444 & 5,2611 & 0,5587 & 4,7024 & 22,1130\\
+\bottomrule
+\end{tabular}
+\end{center}
+En las 360 velas, la suma de errores absolutos es 470,4879 pb y la suma de sus cuadrados es 965,7307 pb$^2$. Así se obtienen los cuatro indicadores.
+\[
+ \mathrm{MAE}=\frac{470{,}4879}{360}=1{,}3069,\qquad
+ \mathrm{MSE}=\frac{965{,}7307}{360}=2{,}6826.
+\]
+\[
+ \mathrm{RMSE}=\sqrt{2{,}6826}=1{,}6379,\qquad
+ R^2=1-\frac{965{,}7307}{1257{,}5171}=0{,}2320.
+\]
+
+\paso{Comparación en EUR/USD a cinco minutos}
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Modelo & MAE (pb) & MSE (pb$^2$) & RMSE (pb) & $R^2$\\
+\midrule
+Retorno cero & 1,4981 & 3,5080 & 1,8730 & $-0{,}0043$\\
+Lineal simple & 1,3512 & 2,8211 & 1,6796 & 0,1924\\
+\textbf{Lineal múltiple} & \textbf{1,3069} & \textbf{2,6826} & \textbf{1,6379} & \textbf{0,2320}\\
+Media móvil & 1,3995 & 3,1331 & 1,7700 & 0,1031\\
+ARIMA$(1,1,0)$ & 1,3512 & 2,8253 & 1,6809 & 0,1912\\
+Exponencial & 3,0581 & 14,7597 & 3,8418 & $-3{,}2254$\\
+Panel & 1,3527 & 2,8307 & 1,6825 & 0,1896\\
+\bottomrule
+\end{tabular}
+\end{center}
+La regresión múltiple reduce el MAE en $100(1-1{,}30691/1{,}49811)=12{,}76$\,\% frente al retorno cero. Su ventaja frente a la regresión simple es de apenas 0,0443 pb por vela. Un solo bloque de prueba no permite establecer si esa diferencia se mantendrá en otras ventanas.
+
+\tema{Contraste con SPY y conclusiones}
+\paso{Un segundo caso del repositorio}
+El estudio diario del fondo cotizado SPY, guardado en \texttt{ml-engine/research/spy\_results}, contiene 1255 cierres según su archivo de diagnóstico. El modelo seleccionado para la media fue ARMA$(3,3)$ y para la volatilidad GJR-GARCH$(1,1)$. Se toman los 126 pares de retornos observados y pronosticados del 25 de junio al 22 de diciembre de 2026 y se convierten a puntos básicos.
+
+\grafico{spy}{El pronóstico diario de la media oscila menos que los retornos observados de SPY.}
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Predicción diaria & MAE (pb) & RMSE (pb) & $R^2$\\
+\midrule
+Retorno cero & 76,0660 & 110,4206 & $-0{,}00001$\\
+ARMA$(3,3)$ archivado & 75,1633 & 109,8704 & 0,00993\\
+\bottomrule
+\end{tabular}
+\end{center}
+La reducción del MAE diario es de 0,9027 pb. El motor eligió el orden con la serie completa antes de reestimar los parámetros en cada paso. Por ello, la selección del modelo pudo aprovechar información del período evaluado. El archivo permite una comparación descriptiva, pero no una validación independiente de la elección del orden.
+
+\paso{Conclusiones para la toma de decisiones}
+\textbf{1. El historial reciente aporta información en el simulador.} En EUR/USD, estimar tres pesos permitió reducir el MAE de 1,3995 a 1,3069 pb frente al promedio de las mismas tres entradas. El generador comparte una tendencia durante bloques de seis velas, lo que favorece la persistencia de corto plazo.
+
+\textbf{2. La complejidad debe justificarse con resultados.} El panel reunió cuatro veces más transiciones que la recta simple y obtuvo un MAE ligeramente mayor. La curva exponencial falló al prolongar una tendencia que ya se había separado del precio de cierre.
+
+\textbf{3. La siguiente prueba debe usar otros períodos.} Conviene fijar las especificaciones con datos anteriores a cada corte y repetir la comparación en varias ventanas por par. El estudio diario de SPY cambia de activo, frecuencia y modelo. Sus errores absolutos no son comparables directamente con los de EUR/USD.
+
+\decision{Priorizar la regresión múltiple en la próxima evaluación del simulador. El ejercicio mide error de pronóstico. No evalúa rentabilidad, comisiones, aciertos de clasificación ni resultados de operaciones.}
+
+\tema{Reproducción y referencias}
+\paso{Herramientas y archivos}
+El cálculo se ejecuta desde \texttt{documentacion} con Python 3.12. NumPy resuelve los mínimos cuadrados, pandas organiza las series, statsmodels ajusta ARIMA mediante el motor existente y Matplotlib genera las figuras. El panel se calcula directamente al centrar las variables por par.
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Archivo & Contenido\\
+\midrule
+\texttt{taller8.py} & Extracción, seis modelos, referencia y métricas.\\
+\texttt{graficos.py} & Gráficos de los seis ejercicios y del estudio SPY.\\
+\texttt{taller8.ipynb} & Pasos ejecutables y simulación de escenarios.\\
+\texttt{resultados/pronosticos.csv} & Retorno observado y siete predicciones por vela.\\
+\texttt{resultados/eurusd.csv} & Evaluación del simulador en puntos básicos.\\
+\texttt{resultados/spy.csv} & Evaluación diaria de los datos archivados.\\
+\bottomrule
+\end{tabular}
+\end{center}
+\paso{Ejecución en Ubuntu}
+Desde la raíz del repositorio, los siguientes comandos crean un entorno aislado y regeneran las figuras y los resultados. Para abrir el cuaderno se puede ejecutar \texttt{jupyter lab taller8.ipynb} desde el mismo entorno.
+\begin{lstlisting}[language=bash]
+cd documentacion
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python taller8.py
+pdflatex taller8.tex
+pdflatex taller8.tex
+\end{lstlisting}
+Las figuras incluidas permiten compilar sin ejecutar Python. Para regenerar los cálculos se necesita el directorio vecino \texttt{ml-engine}. El taller no descarga cotizaciones ni requiere credenciales o servicios de Docker.
+
+\paso{Bibliografía}
+Baltagi, B. H. (2021). \textit{Econometric Analysis of Panel Data} (6.ª ed.). Springer.
+
+Gujarati, D. N. y Porter, D. C. (2009). \textit{Basic Econometrics} (5.ª ed.). McGraw-Hill.
+
+Hyndman, R. J. y Athanasopoulos, G. (2021). \textit{Forecasting: Principles and Practice} (3.ª ed.). OTexts. Véanse los capítulos sobre \href{https://otexts.com/fpp3/accuracy.html}{evaluación de pronósticos}, \href{https://otexts.com/fpp3/least-squares.html}{mínimos cuadrados} y \href{https://otexts.com/fpp3/arima.html}{modelos ARIMA}.
+
+Wooldridge, J. M. (2020). \textit{Introductory Econometrics: A Modern Approach} (7.ª ed.). Cengage Learning.
+
+\paso{Fuentes del proyecto}
+{\raggedright
+Angelo, revisión \texttt{1849436}. Archivos consultados en \texttt{ml-engine}.\par
+Generador de precios en \texttt{data\_collection/market.py}. Modelos en \texttt{econometrics/models.py} y \texttt{econometrics/pipeline.py}. Resultados de SPY en \texttt{diagnostics.json} y \texttt{walk\_forward\_predictions.csv}.\par}
+\end{document}
