@@ -1,4 +1,4 @@
-import './env.js'
+import { timeZone } from './env.js'
 import express from 'express'
 import { WebSocketServer, WebSocket } from 'ws'
 import { z } from 'zod'
@@ -33,6 +33,7 @@ import {
   member,
   type Account,
 } from './config.js'
+import { OrderInputError } from '../../broker-adapters/deriv/index.js'
 import { production } from '../../execution-engine/production/index.js'
 import { blockReason } from '../../risk-engine/index.js'
 import { riskReport } from '../../risk-engine/report.js'
@@ -40,6 +41,7 @@ import {
   deriv,
   DerivError,
   derivCandles,
+  derivSymbol,
   derivOrder,
   migrateDeriv,
   order as derivBuy,
@@ -52,6 +54,7 @@ import {
   forget as derivLogout,
 } from './deriv.js'
 import {
+  chartWindow,
   instruments as dataInstruments,
   runs as dataRuns,
   series as dataSeries,
@@ -64,6 +67,11 @@ import {
   train as dataTrain,
   trainInput,
 } from './marketdata.js'
+
+import { chart, simulate, simulationInput, simulations, simulationDetail } from './derivSimulation.js'
+
+import { migrateLearning, profile } from './derivLearning.js'
+import { registerWorkspace, startLearning, verifyLimits } from './derivWorkspace.js'
 
 const app = express()
 app.use(express.json({ limit: '16kb' }))
@@ -93,6 +101,7 @@ app.get('/api/state', async (req, res) => {
   const data = await transaction(async (c, a) => ({
     ...a,
     account: 'local',
+    timeZone,
     production,
     portfolio: await portfolio(c),
     trades: (await c.query('SELECT * FROM trades ORDER BY started DESC,id DESC')).rows,
@@ -323,7 +332,7 @@ app.get('/api/deriv/symbols', async (req, res) => {
   const list = await derivRequired().symbols()
   res.json(
     list
-      .filter((s) => ['forex', 'synthetic_index'].includes(s.market) && !s.is_trading_suspended)
+      .filter((s) => !s.is_trading_suspended && derivSymbol.safeParse(s.underlying_symbol).success)
       .map((s) => ({
         symbol: s.underlying_symbol,
         name: s.underlying_symbol_name,
@@ -333,21 +342,55 @@ app.get('/api/deriv/symbols', async (req, res) => {
       })),
   )
 })
+app.get('/api/deriv/durations', async (req, res) => {
+  const { symbol } = z.strictObject({ symbol: derivSymbol }).parse(req.query)
+  res.json(await derivRequired().durations(symbol))
+})
+app.get('/api/deriv/chart', async (req, res) => {
+  const q = derivCandles.extend({ update: z.enum(['0','1']).default('0') }).parse(req.query)
+  res.json(await chartWindow(q.symbol, q.period, q.update === '1'))
+})
 app.get('/api/deriv/candles', async (req, res) => {
   const { symbol, period } = derivCandles.parse(req.query)
-  res.json(await derivRequired().candles(symbol, period))
+  res.json(await chart(symbol, period))
+})
+app.post('/api/deriv/simulations', async (req, res) => {
+  const saved = await simulate(simulationInput.parse(req.body))
+  broadcast()
+  res.status(201).json(saved)
+})
+app.get('/api/deriv/simulations', async (req, res) => {
+  const { symbol, period } = derivCandles.parse(req.query)
+  res.json(await simulations(symbol, period))
+})
+app.get('/api/deriv/simulations/:id', async (req, res) => {
+  const result = await simulationDetail(z.coerce.number().int().positive().parse(req.params.id))
+  if (!result) res.status(404).json({ error: 'No se encontró esta simulación' })
+  else res.json(result)
 })
 app.get('/api/deriv/trades', async (req, res) => {
   z.strictObject({}).parse(req.query)
   res.json(await derivTrades())
 })
+let purchasing = false
 app.post('/api/deriv/order', async (req, res) => {
   const input = derivOrder.parse(req.body)
-  const a = await account()
-  if (a.stopped) throw new DerivError('Parada de emergencia activa')
-  const receipt = await derivBuy(input, a.settings.maxOpen)
-  broadcast()
-  res.json(receipt)
+  if (purchasing) {
+    res.status(409).json({error:'Ya hay una orden DEMO en curso.'})
+    return
+  }
+  purchasing = true
+  try {
+    const a = await account()
+    if (a.stopped) throw new DerivError('Parada de emergencia activa')
+    const maxOpen = await verifyLimits(input.stake, a.stopped)
+    if ((await account()).stopped) throw new DerivError('Parada de emergencia activa')
+    const receipt = await derivBuy(input, maxOpen)
+    broadcast()
+    res.json(receipt)
+  } finally {
+    purchasing = false
+  }
 })
 // Real market data (Deriv public feed) stored in market_candles, and models trained on it.
 app.get('/api/data/summary', async (req, res) => {
@@ -373,7 +416,7 @@ app.post('/api/data/sync', async (req, res) => {
 })
 app.post('/api/data/train', async (req, res) => {
   const input = trainInput.parse(req.body)
-  const result = await dataTrain(input, await account(), ml)
+  const result = await dataTrain(input, await profile(), ml)
   broadcast()
   res.json(result)
 })
@@ -381,9 +424,14 @@ app.get('/api/data/runs', async (req, res) => {
   z.strictObject({}).parse(req.query)
   res.json(await dataRuns())
 })
+registerWorkspace(app, broadcast)
 app.use(((e, _req, res, _next) => {
   if (e instanceof z.ZodError || e instanceof SyntaxError) {
     res.status(400).json({ error: 'Revisa los parámetros proporcionados' })
+    return
+  }
+  if (e instanceof OrderInputError) {
+    res.status(422).json({ error: e.message })
     return
   }
   if (e instanceof DerivError) {
@@ -400,6 +448,7 @@ app.use(((e, _req, res, _next) => {
 
 await migrate()
 await migrateDeriv()
+await migrateLearning()
 const server = app.listen(3000, process.env.API_HOST ?? '0.0.0.0', () => {
   console.log('Backend listo en http://localhost:3000/api/health')
 })
@@ -453,3 +502,4 @@ await transaction(async (c, a) => {
 void loop()
 if (deriv) console.log('Deriv DEMO configurado')
 startCollector(broadcast)
+startLearning(broadcast)

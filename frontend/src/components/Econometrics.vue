@@ -1,18 +1,20 @@
 <script setup lang="ts">
+import { zoneLabel } from '../time'
+import { pathFor } from '../data'
 import { ref, computed, watch } from 'vue'
 import { Sigma, RefreshCw, ArrowUpRight, ArrowDownRight, Minus } from 'lucide-vue-next'
 import {
   api,
   clock,
   modelName,
-  periods,
+  periodsFor,
   price,
-  symbols,
+  symbolsFor,
   timeLabel,
-  type Market,
+  type Market, type State,
   type Study,
 } from '../data'
-const props = defineProps<{ market: Market }>()
+const props = defineProps<{ market: Market; state: State }>()
 const form = ref({ ...props.market, horizon: 5 })
 const study = ref<Study>(),
   busy = ref(false),
@@ -28,7 +30,7 @@ async function load() {
       period: String(form.value.period),
       horizon: String(form.value.horizon),
     })
-    const data = await api<Study>('econometrics?' + query)
+    const data = await api<Study>(pathFor(props.state, 'econometrics?') + query)
     if (id === seq) study.value = data
   } catch (e) {
     if (id === seq) message.value = (e as Error).message
@@ -101,17 +103,17 @@ const chart = computed(() => {
       </div>
       <p>
         Modelo de media elegido por AIC entre AR, MA, ARMA y ARIMA, con bandas de volatilidad
-        condicional GARCH. Se recalcula al cierre de cada vela sintética.
+        condicional GARCH. {{ state.account === 'deriv' ? 'Se ajusta con velas cerradas de Deriv guardadas en PostgreSQL.' : 'Usa velas sintéticas.' }}
       </p>
       <fieldset class="fields" :disabled="busy">
         <label
           >Activo<select v-model="form.symbol">
-            <option v-for="v in symbols" :key="v">{{ v }}</option>
+            <option v-for="v in symbolsFor(state)" :key="v">{{ v }}</option>
           </select></label
         >
         <label
           >Intervalo<select v-model="form.period">
-            <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+            <option v-for="p in periodsFor(state)" :key="p" :value="p">{{ timeLabel(p) }}</option>
           </select></label
         >
         <label
@@ -164,7 +166,7 @@ const chart = computed(() => {
           <table>
             <thead>
               <tr>
-                <th>Vela (UTC)</th>
+                <th>Vela ({{ zoneLabel }})</th>
                 <th>Precio central</th>
                 <th>Banda 95%</th>
                 <th>Volatilidad</th>

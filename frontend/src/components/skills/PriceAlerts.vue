@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { dateTime, zoneLabel } from '../../time'
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref, computed, watch } from 'vue'
 import { BellRing, Trash2 } from 'lucide-vue-next'
-import { api, price, symbols, type ScanRow, type State } from '../../data'
+import { api, price, symbolsFor, type Market, type ScanRow, type State } from '../../data'
 import { useRemote } from './remote'
-const props = defineProps<{ state: State; minute: number }>()
+const props = defineProps<{ state: State; market: Market; minute: number }>()
 const emit = defineEmits<{ reload: [] }>()
-const scan = useRemote<ScanRow[]>(() => 'scan', [() => props.minute])
-const form = ref({ symbol: symbols[0], condition: 'above', price: 0 })
+const scan = useRemote<ScanRow[]>(() => pathFor(props.state, 'scan'), [() => props.minute])
+const form = ref({ symbol: props.market.symbol, condition: 'above', price: 0 })
 const current = computed(() => scan.data.value?.find((r) => r.symbol === form.value.symbol && r.period === 1))
 watch(current, (q) => {
   if (q && !form.value.price) form.value.price = Number(price(q.price))
@@ -25,7 +27,7 @@ async function call(path: string, body: object, ok: string) {
   message.value = ''
   failed.value = false
   try {
-    await api(path, body)
+    await api(pathFor(props.state,path), body)
     message.value = ok
     emit('reload')
   } catch (e) {
@@ -41,7 +43,7 @@ async function allow() {
 }
 const active = computed(() => props.state.alerts.filter((a) => !a.triggered_at))
 const fired = computed(() => props.state.alerts.filter((a) => a.triggered_at))
-const when = (s: string) => new Date(s).toLocaleString('es-PE', { timeZone: 'UTC' }) + ' UTC'
+const when = (s: string) => dateTime(s) + ' ' + zoneLabel.value
 </script>
 <template>
   <div class="two">
@@ -57,7 +59,7 @@ const when = (s: string) => new Date(s).toLocaleString('es-PE', { timeZone: 'UTC
       <fieldset class="fields" :disabled="busy">
         <label
           >Par<select v-model="form.symbol" @change="form.price = 0">
-            <option v-for="s in symbols" :key="s">{{ s }}</option>
+            <option v-for="s in symbolsFor(state)" :key="s">{{ s }}</option>
           </select></label
         >
         <label

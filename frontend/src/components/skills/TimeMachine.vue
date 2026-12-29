@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { dateTime, epochFromLocal, localMinute, zoneLabel } from '../../time'
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { History, Play } from 'lucide-vue-next'
@@ -6,9 +8,9 @@ import {
   api,
   color,
   direction,
-  periods,
+  periodsFor,
   price,
-  symbols,
+  symbolsFor,
   timeLabel,
   type Analysis,
   type Candle,
@@ -22,11 +24,10 @@ type Replay = Analysis & {
   outcome: { won: boolean | null; next_change: number; horizon_change: number }
 }
 const props = defineProps<{ state: State; market: Market; time: number }>()
-const iso = (t: number) => new Date(t * 1000).toISOString().slice(0, 16)
-const form = ref({ ...props.market, horizon: 5, when: iso(props.time - 6 * 3600) })
+const form = ref({ ...props.market, horizon: 5, when: localMinute(props.time - Math.max(6 * 3600, 6 * props.market.period * 60)) })
 // Seven days before the account epoch the generator still has enough history.
-const min = computed(() => iso(props.state.epoch - 7 * 86400))
-const max = computed(() => iso(props.time - form.value.horizon * form.value.period * 60))
+const min = computed(() => props.state.account === 'deriv' ? undefined : localMinute(props.state.epoch - 7 * 86400))
+const max = computed(() => localMinute(props.time - form.value.horizon * form.value.period * 60))
 const result = ref<Replay>(),
   busy = ref(false),
   error = ref('')
@@ -35,8 +36,8 @@ async function run() {
   error.value = ''
   result.value = undefined
   try {
-    const at = Math.floor(Date.parse(form.value.when + ':00Z') / 1000)
-    result.value = await api<Replay>('replay', {
+    const at = epochFromLocal(form.value.when)
+    result.value = await api<Replay>(pathFor(props.state, 'replay'), {
       symbol: form.value.symbol,
       period: form.value.period,
       horizon: form.value.horizon,
@@ -73,18 +74,18 @@ const pct = (n: number) => (n >= 0 ? '+' : '') + (n * 100).toFixed(4) + '%'
     <form class="panel box" @submit.prevent="run">
       <h2><History :size="20" class="blue-text" />Time Machine</h2>
       <p>
-        Vuelve a un momento pasado del simulador, entrena los modelos solo con los datos disponibles
+        Vuelve a un momento del historial, entrena los modelos solo con los datos disponibles
         entonces y compara su señal con lo que ocurrió después.
       </p>
       <fieldset class="fields" :disabled="busy">
         <label
           >Activo<select v-model="form.symbol">
-            <option v-for="s in symbols" :key="s">{{ s }}</option>
+            <option v-for="s in symbolsFor(state)" :key="s">{{ s }}</option>
           </select></label
         >
         <label
           >Intervalo<select v-model="form.period">
-            <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+            <option v-for="p in periodsFor(state)" :key="p" :value="p">{{ timeLabel(p) }}</option>
           </select></label
         >
         <label
@@ -92,7 +93,7 @@ const pct = (n: number) => (n >= 0 ? '+' : '') + (n * 100).toFixed(4) + '%'
             <option v-for="h in [1, 3, 5, 10, 20]" :key="h" :value="h">{{ h }}</option>
           </select></label
         >
-        <label>Momento (UTC)<input type="datetime-local" required :min="min" :max="max" v-model="form.when" /></label>
+        <label>Momento ({{ zoneLabel }})<input type="datetime-local" required :min="min" :max="max" v-model="form.when" /></label>
       </fieldset>
       <button class="primary" :disabled="busy"><Play :size="16" />{{ busy ? 'Viajando…' : 'Viajar y evaluar' }}</button>
       <p v-if="error" class="negative" role="alert">{{ error }}</p>
@@ -103,7 +104,7 @@ const pct = (n: number) => (n >= 0 ? '+' : '') + (n * 100).toFixed(4) + '%'
       <div v-if="!result" class="state">{{ busy ? 'Entrenando con datos del pasado…' : 'Elige un momento y pulsa Viajar.' }}</div>
       <template v-else>
         <div class="metric">
-          Señal en {{ new Date(result.at * 1000).toISOString().slice(0, 16).replace('T', ' ') }}
+          Señal en {{ dateTime(result.at).slice(0, 16) }}
           <b :class="color(result.side)">{{ direction(result.side) }} · {{ result.confidence.toFixed(1) }}%</b>
         </div>
         <div class="metric">Precio de entrada<b>{{ price(result.entry) }}</b></div>

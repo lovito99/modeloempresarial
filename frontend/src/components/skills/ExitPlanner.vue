@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref, computed, watch } from 'vue'
 import { LogOut } from 'lucide-vue-next'
@@ -8,9 +9,9 @@ import {
   money,
   price,
   sources,
-  symbols,
+  symbolsFor,
   timeLabel,
-  periods,
+  periodsFor,
   type Market,
   type ScanRow,
   type State,
@@ -18,15 +19,15 @@ import {
 import { useRemote } from './remote'
 const props = defineProps<{ state: State; market: Market; time: number; minute: number }>()
 const PAYOUT = 0.8
-const scan = useRemote<ScanRow[]>(() => 'scan', [() => props.minute])
+const scan = useRemote<ScanRow[]>(() => pathFor(props.state, 'scan'), [() => props.minute])
 const quote = (symbol: string, period: number) =>
   scan.data.value?.find((r) => r.symbol === symbol && r.period === period)
 const open = computed(() =>
   props.state.trades
     .filter((t) => t.profit === null)
     .map((t) => {
-      const q = quote(t.symbol, t.period)
-      const winning = q ? (t.side === 'BUY' ? q.price > t.entry : q.price < t.entry) : null
+      const q = quote(t.symbol, t.source === 'deriv' ? 1 : t.period)
+      const winning = q && t.entry != null && q.time >= t.started ? (t.side === 'BUY' ? q.price > t.entry : q.price < t.entry) : null
       return { ...t, last: q?.price, winning, left: t.expiry - props.time }
     }),
 )
@@ -53,8 +54,7 @@ const levels = computed(() => {
     <section class="panel box">
       <h2><LogOut :size="20" class="blue-text" />Exit Planner · abiertas</h2>
       <p>
-        En el simulador cada operación se liquida al cierre de su vela: aquí ves cómo va respecto al
-        último cierre y cuánto falta.
+        Compara el precio de entrada con el último cierre. El resultado definitivo se conoce al vencimiento.
       </p>
       <div v-if="!open.length" class="state">No hay operaciones abiertas.</div>
       <div v-else class="table-wrap">
@@ -75,11 +75,11 @@ const levels = computed(() => {
                   >{{ sources[t.source] }} · {{ money(t.stake) }}</small
                 >
               </td>
-              <td class="num">{{ price(t.entry) }}</td>
+              <td class="num">{{ t.entry == null ? '—' : price(t.entry) }}</td>
               <td class="num">{{ t.last ? price(t.last) : '—' }}</td>
               <td>
                 <span v-if="t.winning !== null" class="badge" :class="t.winning ? 'positive' : 'negative'">
-                  {{ t.winning ? 'Gana ' + money(t.stake * PAYOUT, true) : 'Pierde ' + money(-t.stake) }}
+                  {{ t.winning ? 'Gana ' + money(t.payout != null ? t.payout - t.stake : t.stake * PAYOUT, true) : 'Pierde ' + money(-t.stake) }}
                 </span>
               </td>
               <td class="num">{{ t.left > 0 ? countdown(t.left) : 'Liquidando…' }}</td>
@@ -92,17 +92,17 @@ const levels = computed(() => {
       <h2>Plan de salida por ATR</h2>
       <p>
         Niveles de invalidación y objetivo a partir del ATR de 14 velas. Sirven de referencia para
-        decidir si repetir la entrada; el simulador no cierra antes del vencimiento.
+        evaluar otra entrada. Los contratos siguen abiertos hasta el vencimiento.
       </p>
       <div class="fields">
         <label
           >Activo<select v-model="plan.symbol" @change="plan.entry = 0">
-            <option v-for="s in symbols" :key="s">{{ s }}</option>
+            <option v-for="s in symbolsFor(state)" :key="s">{{ s }}</option>
           </select></label
         >
         <label
           >Intervalo<select v-model="plan.period" @change="plan.entry = 0">
-            <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+            <option v-for="p in periodsFor(state)" :key="p" :value="p">{{ timeLabel(p) }}</option>
           </select></label
         >
         <label

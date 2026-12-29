@@ -1,3 +1,5 @@
+import { DERIV_PERIODS } from '../../broker-adapters/deriv/index.js'
+import { timeZone } from './env.js'
 import pg from 'pg'
 import type { Account, Market } from './config.js'
 import type { Portfolio } from '../../risk-engine/index.js'
@@ -55,7 +57,7 @@ export const SCHEMA_V2 = `
 CREATE TABLE IF NOT EXISTS market_candles (
   source text NOT NULL CHECK (source IN ('synthetic','deriv')),
   symbol text NOT NULL,
-  period int NOT NULL CHECK (period IN (1,5,15,30,60)),
+  period int NOT NULL CONSTRAINT market_candles_period_v3 CHECK (period IN (${DERIV_PERIODS.join(',')})),
   ts bigint NOT NULL,
   open double precision NOT NULL, high double precision NOT NULL,
   low double precision NOT NULL, close double precision NOT NULL,
@@ -64,6 +66,10 @@ CREATE TABLE IF NOT EXISTS market_candles (
 );
 DO $$
 BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='market_candles'::regclass AND conname='market_candles_period_check') THEN
+    ALTER TABLE market_candles DROP CONSTRAINT market_candles_period_check,
+      ADD CONSTRAINT market_candles_period_v3 CHECK (period IN (${DERIV_PERIODS.join(',')}));
+  END IF;
   IF EXISTS (SELECT FROM pg_class WHERE relname='candles' AND relkind='r') THEN
     INSERT INTO market_candles(source,symbol,period,ts,open,high,low,close,volume)
     SELECT 'synthetic',symbol,period,ts,open,high,low,close,volume FROM candles
@@ -111,15 +117,21 @@ CREATE TABLE IF NOT EXISTS model_runs (
   result jsonb NOT NULL
 );
 CREATE INDEX IF NOT EXISTS model_runs_series ON model_runs(source, symbol, period, at DESC);`
-const since = (unit: string) =>
-  `EXTRACT(epoch FROM date_trunc('${unit}',now() AT TIME ZONE 'UTC'))`
+// PostgreSQL returns the instant of local midnight, independent of its session time zone.
+// Both portfolios bind $1 to the server's IANA time zone.
+export const periodProfits = `
+  COALESCE(sum(profit) FILTER (WHERE expiry >= extract(epoch FROM date_trunc('day', now(), $1::text))),0) daily,
+  COALESCE(sum(profit) FILTER (WHERE expiry >= extract(epoch FROM date_trunc('week', now(), $1::text))),0) weekly,
+  COALESCE(sum(profit) FILTER (WHERE expiry >= extract(epoch FROM date_trunc('month', now(), $1::text))),0) monthly`
+
 export async function portfolio(c: Client): Promise<Portfolio> {
   return (
-    await c.query<Portfolio>(`SELECT 10000+COALESCE(sum(profit),0) balance,
- COALESCE(sum(profit) FILTER (WHERE expiry>=EXTRACT(epoch FROM date_trunc('day',now() AT TIME ZONE 'UTC'))),0) daily,
- COALESCE(sum(profit) FILTER (WHERE expiry>=${since('week')}),0) weekly,
- COALESCE(sum(profit) FILTER (WHERE expiry>=${since('month')}),0) monthly,
- count(*) FILTER (WHERE profit IS NULL)::int AS open,COALESCE(sum(stake) FILTER (WHERE profit IS NULL),0) reserved FROM trades`)
+    await c.query<Portfolio>(
+      `SELECT 10000+COALESCE(sum(profit),0) balance, ${periodProfits},
+       count(*) FILTER (WHERE profit IS NULL)::int AS open,
+       COALESCE(sum(stake) FILTER (WHERE profit IS NULL),0) reserved FROM trades`,
+      [timeZone],
+    )
   ).rows[0]
 }
 export async function saveCandles(c: Client, m: Market, candles: unknown[]) {

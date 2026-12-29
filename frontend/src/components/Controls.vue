@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { zoneLabel } from '../time'
+import { pathFor } from '../data'
 import { ref, computed } from 'vue'
 import {
   api,
   models,
   money,
-  symbols,
-  periods,
+  symbolsFor,
+  periodsFor,
   timeLabel,
   type State,
   type Market,
@@ -38,16 +40,16 @@ async function run(action: string) {
   failure.value = false
   try {
     if (action === 'train') {
-      await api('train', {
+      await api(pathFor(props.state, 'train'), {
         ...props.market,
         config: { ...model.value, threshold: model.value.threshold / 100 },
       })
       message.value = 'Entrenamiento completado. Configuración guardada.'
     } else if (action === 'risk') {
-      await api('risk', risk.value)
+      await api(pathFor(props.state, 'risk'), risk.value)
       message.value = 'Límites guardados.'
     } else {
-      result.value = await api<Result>('backtest', { ...test.value, payout: test.value.payout / 100 })
+      result.value = await api<Result>(pathFor(props.state, 'backtest'), { ...test.value, payout: test.value.payout / 100 })
     }
     emit('reload')
   } catch (e) {
@@ -99,7 +101,7 @@ const curve = computed(() => {
       <section class="panel box">
         <h2>Validación · {{ market.symbol }} · {{ timeLabel(market.period) }}</h2>
         <p>
-          Precisión de clasificación en las últimas 150 muestras, separadas del entrenamiento de
+          Precisión de clasificación en las últimas {{ data?.validation ?? 150 }} muestras, separadas del entrenamiento de
           validación.
         </p>
         <template v-if="data">
@@ -110,24 +112,26 @@ const curve = computed(() => {
             Conjunto de modelos <b>{{ data.accuracy }}%</b>
           </div>
         </template>
-        <p>El entrenamiento final usa 1,799 velas etiquetadas. LSTM queda reservado para otra fase.</p>
+        <p v-if="data?.live">El ajuste final usa {{ data.samples }} velas etiquetadas. La clase más frecuente de la validación representa el {{ data.baseline }}%.</p>
+        <p v-if="data?.live">Señales evaluadas en vivo · {{ data.live.correct }} aciertos en {{ data.live.total }} cierres, incluida la espera.</p>
+        <p v-else-if="state.account==='local'">El entrenamiento final usa 1,799 velas etiquetadas.</p>
       </section>
     </template>
     <template v-if="page === 'Backtesting'">
       <form class="panel box" @submit.prevent="run('backtest')" @input="result = undefined">
         <h2>Simulación histórica</h2>
         <p>
-          Validación en tres tramos consecutivos con precios sintéticos. Cada operación dura una vela.
+          Validación en tres tramos consecutivos con {{ state.account === 'deriv' ? 'velas de Deriv guardadas en PostgreSQL' : 'precios sintéticos' }}. Cada operación dura una vela y usa el retorno hipotético indicado.
         </p>
         <fieldset class="fields" :disabled="busy">
           <label
             >Activo<select v-model="test.symbol">
-              <option v-for="v in symbols" :key="v">{{ v }}</option>
+              <option v-for="v in symbolsFor(state)" :key="v">{{ v }}</option>
             </select></label
           >
           <label
             >Intervalo<select v-model="test.period">
-              <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+              <option v-for="p in periodsFor(state)" :key="p" :value="p">{{ timeLabel(p) }}</option>
             </select></label
           >
           <label
@@ -176,6 +180,7 @@ const curve = computed(() => {
           <div class="metric">
             Ganadas / operaciones<b>{{ result.wins }} / {{ result.trades }}</b>
           </div>
+          <div v-if="result.skipped" class="metric">Intervalos sin datos omitidos<b>{{ result.skipped }}</b></div>
           <div class="metric">
             Caída máxima<b>{{ money(result.drawdown) }}</b>
           </div>
@@ -184,9 +189,9 @@ const curve = computed(() => {
     </template>
     <template v-if="page === 'Riesgo'">
       <form class="panel box" @submit.prevent="run('risk')">
-        <h2><ShieldCheck :size="20" />Límites del simulador</h2>
+        <h2><ShieldCheck :size="20" />Límites de {{ state.account === 'deriv' ? 'Deriv DEMO' : 'simulación' }}</h2>
         <p>
-          Importe fijo por operación. La pérdida diaria se calcula desde las 00:00 UTC e incluye el
+          {{ state.account === 'deriv' ? 'El importe sirve de referencia en las pruebas. Cada orden se valida con el importe confirmado.' : 'Importe fijo por operación.' }} La pérdida diaria se calcula desde las 00:00 de {{ zoneLabel }} e incluye el
           capital en riesgo.
         </p>
         <div class="fields">
@@ -230,7 +235,7 @@ const curve = computed(() => {
           class="secondary negative"
           @click="emit('bot', state.stopped ? 'unlock' : 'kill')"
         >
-          {{ state.stopped ? 'Desbloquear bot' : 'Parada de emergencia' }}
+          {{ state.stopped ? 'Desbloquear' : 'Parada de emergencia' }}
         </button>
       </form>
       <section class="panel box">

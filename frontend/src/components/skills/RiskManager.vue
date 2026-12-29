@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref } from 'vue'
 import { ShieldCheck } from 'lucide-vue-next'
@@ -24,7 +25,7 @@ const props = defineProps<{ state: State }>()
 const emit = defineEmits<{ go: [string] }>()
 const samples = ref(false)
 const { data, error } = useRemote<Report>(
-  () => 'risk/report?samples=' + (samples.value ? 1 : 0),
+  () => pathFor(props.state, 'risk/report?samples=') + (samples.value ? 1 : 0),
   [() => props.state.trades.length, () => props.state.portfolio],
 )
 const pct = (n: number) => (n * 100).toFixed(1) + '%'
@@ -41,15 +42,16 @@ const tone = (n: number) => (n >= 0.9 ? 'negative' : n >= 0.6 ? 'neutral' : 'pos
   <div class="two">
     <section class="panel box">
       <h2><ShieldCheck :size="20" class="blue-text" />Risk Manager</h2>
-      <label class="check"><input type="checkbox" v-model="samples" /> Incluir el historial de ejemplo</label>
+      <label v-if="state.account==='local'" class="check"><input type="checkbox" v-model="samples" /> Incluir el historial de ejemplo</label>
       <p v-if="error" class="negative" role="alert">{{ error }}</p>
       <div v-else-if="!data" class="state" role="status">Calculando…</div>
-      <div v-else-if="!data.trades" class="state">Aún no hay operaciones cerradas del bot o manuales.</div>
+      <div v-else-if="!data.trades" class="state">Aún no hay operaciones cerradas.</div>
       <template v-else>
         <div class="metric">Operaciones cerradas<b>{{ data.trades }} · {{ data.wins }} ganadas</b></div>
         <div class="metric">
           Tasa de acierto
-          <b :class="data.winRate >= data.breakEven ? 'positive' : 'negative'"
+          <b v-if="state.account==='deriv'">{{ pct(data.winRate) }}</b>
+          <b v-else :class="data.winRate >= data.breakEven ? 'positive' : 'negative'"
             >{{ pct(data.winRate) }} (equilibrio {{ pct(data.breakEven) }})</b
           >
         </div>
@@ -61,6 +63,7 @@ const tone = (n: number) => (n >= 0.9 ? 'negative' : n >= 0.6 ? 'neutral' : 'pos
           Racha actual / peor racha
           <b>{{ data.streak > 0 ? data.streak + ' ganadas' : -data.streak + ' perdidas' }} / {{ data.worstStreak }} perdidas</b>
         </div>
+        <template v-if="state.account==='local'">
         <div class="metric">Fracción de Kelly<b :class="data.kelly > 0 ? 'positive' : 'negative'">{{ pct(data.kelly) }}</b></div>
         <div class="metric">
           Importe sugerido (½ Kelly)<b>{{ data.suggestedStake > 0 ? money(data.suggestedStake) : 'Sin ventaja medida' }}</b>
@@ -69,6 +72,7 @@ const tone = (n: number) => (n >= 0.9 ? 'negative' : n >= 0.6 ? 'neutral' : 'pos
           Kelly mide la ventaja histórica con pago del 80%; no la garantiza. Con pocas operaciones el
           valor es inestable.
         </p>
+        </template>
       </template>
     </section>
     <section class="panel box">

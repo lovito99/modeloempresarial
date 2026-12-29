@@ -14,7 +14,7 @@ CREATE TABLE account (
 CREATE TABLE market_candles (
   source text NOT NULL CHECK (source IN ('synthetic','deriv')),
   symbol text NOT NULL,
-  period int NOT NULL CHECK (period IN (1,5,15,30,60)),
+  period int NOT NULL CONSTRAINT market_candles_period_v3 CHECK (period IN (1,2,3,5,10,15,30,60,120,240,480,1440)),
   ts bigint NOT NULL,
   open double precision NOT NULL, high double precision NOT NULL,
   low double precision NOT NULL, close double precision NOT NULL,

@@ -13,11 +13,12 @@ from evaluation.validation import walk_forward
 from prediction.signals import signal, vote
 from backtesting.simulation import simulate
 from econometrics.pipeline import run as econometric_study
-from scanner.scan import scan as scan_markets, quotes as last_quotes
+from econometrics.workshop import simulate as simulate_workshop
+from scanner.scan import scan as scan_markets, quotes as last_quotes, snapshot
 from data_collection.http import SourceError
 from data_collection import news, earnings, congress
 
-app = FastAPI(title="Angelo · Simulador local")
+app = FastAPI(title="Angelo · Análisis de mercados")
 
 
 @app.exception_handler(SourceError)
@@ -197,9 +198,12 @@ class Bar(BaseModel):
     volume: float | None = None
 
 
+DerivPeriod = Literal[1, 2, 3, 5, 10, 15, 30, 60, 120, 240, 480, 1440]
+
+
 class Bars(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,30}$")
-    period: Literal[1, 5, 15, 30, 60]
+    period: DerivPeriod
     candles: list[Bar] = Field(min_length=400, max_length=20000)
 
     @model_validator(mode="after")
@@ -234,15 +238,19 @@ def frame(bars):
 def analyze_series(config: BarsModel):
     """Same pipeline as /analyze on stored candles. Holds out the last 20% (max. 300) to validate."""
     df = frame(config.candles)
-    x, y = features(df), labels(df)
+    # A Friday close cannot be labelled using Monday as if it were a minute later.
+    valid = np.flatnonzero(np.diff(df.time.to_numpy()) == config.period * 60)
+    x, y = features(df), labels(df)[valid]
     hold = min(300, len(y) // 5)
     cutoff = len(y) - hold
-    validation_models = fit(x.iloc[:cutoff], y[:cutoff], config)
-    scores, avg = vote(validation_models, x.iloc[cutoff:-1])
+    if hold < 30 or len(np.unique(y[:cutoff])) != len(CLASSES):
+        raise SourceError("Faltan cierres consecutivos o clases para validar los modelos")
+    validation_models = fit(x.iloc[valid[:cutoff]], y[:cutoff], config)
+    scores, avg = vote(validation_models, x.iloc[valid[cutoff:]])
     truth = y[cutoff:]
     accuracy = lambda p: round(float(np.mean(p.argmax(axis=1) == truth)) * 100, 1)
     majority = round(float(np.bincount(truth, minlength=3).max() / len(truth)) * 100, 1)
-    models = fit(x.iloc[:-1], y, config)
+    models = fit(x.iloc[valid], y, config)
     current, consensus = vote(models, x.tail(1))
     counts = np.bincount(y, minlength=3)
     return dict(
@@ -272,3 +280,64 @@ def econometrics_series(config: BarsSeries):
         forecast=[dict(time=int(times[-1] + step*(i+1)), **{k: v[i] for k, v in fc.items()})
                   for i in range(config.horizon)],
     )
+
+
+class Workshop(BaseModel):
+    symbol: str
+    period: DerivPeriod
+    times: list[int] = Field(min_length=400, max_length=1800)
+    closes: dict[str, list[float]] = Field(min_length=2, max_length=4)
+    stake: float = Field(gt=0, le=1000)
+    payout: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def aligned(self):
+        if self.symbol not in self.closes or any(t <= 0 or t % (self.period*60) for t in self.times):
+            raise ValueError("Activo o intervalo incorrecto")
+        if any(b <= a for a, b in zip(self.times, self.times[1:])):
+            raise ValueError("Tiempos repetidos o desordenados")
+        for values in self.closes.values():
+            if len(values) != len(self.times) or not np.isfinite(values).all() or min(values) <= 0:
+                raise ValueError("Cierres inválidos o desalineados")
+        return self
+
+
+@app.post("/workshop_series")
+def workshop_series(config: Workshop):
+    prices = pd.DataFrame(config.closes, index=config.times)
+    try:
+        return simulate_workshop(prices, config.symbol, config.period, config.stake, config.payout)
+    except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+        raise SourceError(str(exc)) from exc
+
+
+class StoredStrategy(BarsModel):
+    size: Literal[150, 300, 600]
+    stake: float = Field(gt=0, le=1000)
+    payout: float = Field(gt=0, le=1)
+    fee: float = Field(ge=0, le=100)
+
+
+@app.post("/backtest_series")
+def backtest_series(config: StoredStrategy):
+    df = frame(config.candles)
+    if len(df) < config.size + 400:
+        raise SourceError("Se requieren al menos 400 velas de ajuste antes de la prueba")
+    x, y = features(df), labels(df)
+    consecutive = np.diff(df.time.to_numpy()) == config.period * 60
+    past = y[:-config.size][consecutive[:-config.size]]
+    if len(past) < 300 or len(np.unique(past)) != len(CLASSES):
+        raise SourceError("No hay suficientes ejemplos consecutivos de cada clase antes de la prueba")
+    probabilities = walk_forward(x, y, config, config.size, consecutive)
+    # Do not simulate a one-candle contract across a gap in trading.
+    valid = consecutive[-config.size:]
+    probabilities[~valid] = [0, 1, 0]
+    result = simulate(df.close.to_numpy()[-config.size-1:], probabilities, config.threshold,
+                      config.stake, config.payout, config.fee)
+    return dict(**result, skipped=int((~valid).sum()))
+
+
+@app.post("/scan_series")
+def scan_series(series: list[Bars]):
+    return [dict(symbol=item.symbol, period=item.period,
+                 **snapshot(frame(item.candles).tail(260))) for item in series]

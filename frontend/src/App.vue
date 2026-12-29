@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateTime, zoneLabel, timeZone } from './time'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import {
   LayoutDashboard,
@@ -37,9 +38,8 @@ import SkillsSummary from './components/SkillsSummary.vue'
 import DerivDemo from './components/DerivDemo.vue'
 import RealData from './components/RealData.vue'
 import type { Market } from './data'
-const { state, analysis, error, online, symbol, period, market, load } = useTerminal()
-const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo', 'Datos reales', 'Deriv DEMO']
-const icons = [LayoutDashboard, Sparkles, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck, Database, PlugZap]
+const pages = ['Terminal', 'Skills', 'Modelos IA', 'Econometría', 'Backtesting', 'Operaciones', 'Riesgo', 'Datos reales']
+const icons = [LayoutDashboard, Sparkles, BrainCircuit, Sigma, ChartSpline, ArrowLeftRight, ShieldCheck, Database]
 const page = ref(pages[0]),
   menu = ref(''),
   modal = ref(''),
@@ -47,6 +47,8 @@ const page = ref(pages[0]),
 const message = ref(''),
   busy = ref(false),
   time = ref(Date.now() / 1000)
+const isDeriv = ref(location.hash !== '#local')
+const { state, analysis, analysisNotice, error, online, symbol, period, market, load } = useTerminal(isDeriv)
 const isHome = computed(() => page.value === pages[0])
 // Return from the Deriv sign-in: /?deriv=ok or /?deriv=error&message=...
 const derivNotice = ref<{ ok: boolean; text: string }>()
@@ -55,8 +57,8 @@ const derivNotice = ref<{ ok: boolean; text: string }>()
   if (q.has('deriv')) {
     const ok = q.get('deriv') === 'ok'
     derivNotice.value = { ok, text: ok ? 'Sesión de Deriv iniciada.' : (q.get('message') ?? 'No se pudo iniciar sesión.').slice(0, 300) }
-    page.value = 'Deriv DEMO'
-    history.replaceState(null, '', location.pathname)
+    page.value = 'Terminal'
+    history.replaceState(null, '', location.pathname + '#deriv')
   }
 }
 const seen = ref(localStorage.getItem('lastSeen') ?? '')
@@ -64,6 +66,11 @@ const updated = computed(() => state.value?.events[0]?.at ?? '')
 let timer: number
 function toggle(name: string) {
   menu.value = menu.value === name ? '' : name
+}
+function switchAccount(deriv: boolean) {
+  if (isDeriv.value === deriv) return go('Terminal')
+  history.replaceState(null, '', location.pathname + (deriv ? '#deriv' : '#local'))
+  location.reload()
 }
 function go(name: string) {
   page.value = name
@@ -73,7 +80,7 @@ function go(name: string) {
 function open(name: string) {
   menu.value = ''
   modal.value = name
-  if (name === 'Actividad local') {
+  if (name === 'Actividad') {
     seen.value = updated.value
     localStorage.setItem('lastSeen', updated.value)
   }
@@ -98,7 +105,7 @@ function openSkill(i: number) {
 function openMarket(m: Market) {
   symbol.value = m.symbol
   period.value = m.period
-  go('Terminal')
+  if (!isHome.value) go('Terminal')
 }
 // Price Alerts: browser notification for alerts fired while the page is open.
 const notified = new Set<number>()
@@ -146,26 +153,26 @@ onUnmounted(() => {
           :aria-current="page === p ? 'page' : undefined"
           @click="go(p)"
         >
-          <component :is="icons[i]" :size="18" />{{ p }}
+          <component :is="icons[i]" :size="18" />{{ isDeriv && p === 'Terminal' ? 'Deriv DEMO' : p }}
         </button>
       </nav>
       <div class="top-right">
-        <span class="utc"><Clock3 :size="15" />{{ clock(time) }} UTC</span>
-        <button class="icon bell" aria-label="Actividad local" @click="open('Actividad local')">
+        <span v-if="state" class="terminal-clock" :title="timeZone"><Clock3 :size="15" />{{ clock(time) }} <span>{{ zoneLabel }}</span></span>
+        <button class="icon bell" aria-label="Actividad" @click="open('Actividad')">
           <Bell :size="20" /><i v-if="updated !== seen" />
         </button>
         <span class="divider" />
         <div class="dropdown">
           <button
             class="user"
-            aria-label="Menú del simulador"
+            aria-label="Menú de cuenta"
             :aria-expanded="menu === 'user'"
             @click.stop="toggle('user')"
           >
             <span><UserRound :size="18" /></span><ChevronDown :size="15" />
           </button>
           <div v-if="menu === 'user'" class="popover">
-            <section class="broker-profile" aria-label="Cuenta de IQ Option">
+            <section v-if="!isDeriv" class="broker-profile" aria-label="Cuenta de IQ Option">
               <div class="section-head">
                 <strong>IQ Option</strong>
                 <span class="badge neutral">Sin vincular</span>
@@ -176,8 +183,8 @@ onUnmounted(() => {
               </a>
               <IQOptionLogin compact />
             </section>
-            <b>Simulador local</b>
-            <button @click="open('Saldo local')">Saldo local</button>
+            <b>{{ isDeriv ? 'Deriv DEMO' : 'Simulador local' }}</b>
+            <button v-if="!isDeriv" @click="open('Saldo local')">Saldo local</button>
             <button @click="go('Riesgo')">Gestionar riesgo</button>
           </div>
         </div>
@@ -187,35 +194,38 @@ onUnmounted(() => {
   <main class="wrap">
     <div class="page-head">
       <div class="title">
-        <h1>{{ isHome ? 'Terminal de trading' : page }}</h1>
-        <span class="status" :class="online && !error ? 'positive' : 'negative'"
+        <h1>{{ isHome ? (isDeriv ? 'Deriv DEMO' : 'Terminal de trading') : page }}</h1>
+        <span v-if="isDeriv" class="status" :class="online ? 'blue-text' : 'neutral'">
+          {{ online ? (state?.connected ? 'API Deriv · Saldo virtual' : 'Análisis de Deriv') : 'Reconectando con Angelo…' }}
+        </span>
+        <span v-else class="status" :class="online && !error ? 'positive' : 'negative'"
           ><i />{{ online && !error ? 'Datos simulados' : 'Sin conexión' }}</span
         >
       </div>
       <div class="controls">
         <div class="dropdown">
           <button class="secondary" @click.stop="toggle('account')" :aria-expanded="menu === 'account'">
-            <Wallet :size="17" class="blue-text" />Simulador local<ChevronDown :size="15" />
+            <Wallet :size="17" class="blue-text" />{{ isDeriv ? 'Deriv DEMO' : 'Simulador local' }}<ChevronDown :size="15" />
           </button>
           <div class="popover account" v-if="menu === 'account'">
-            <button @click="open('Saldo local')"><Check :size="16" />Simulador local</button>
-            <button @click="go('Deriv DEMO')"><PlugZap :size="16" />DEMO de Deriv (API)</button>
+            <button @click="switchAccount(false)"><Check v-if="!isDeriv" :size="16" />Simulador local</button>
+            <button @click="switchAccount(true)"><PlugZap :size="16" />DEMO de Deriv (API)</button>
             <a href="/iqoption"><ArrowUpRight :size="16" />DEMO de IQ Option</a>
             <button @click="open('Cuenta REAL')"><LogIn :size="16" />Cuenta REAL</button>
           </div>
         </div>
         <button
-          v-if="!state?.stopped"
+          v-if="!state?.stopped && (!isDeriv || state?.bot)"
           class="primary"
           :class="{ running: state?.bot }"
           :disabled="busy || !state || (!state.bot && (!online || !analysis || !!error))"
           @click="state?.bot ? bot('stop') : open('Iniciar bot')"
         >
           <component :is="state?.bot ? Square : Play" :size="15" fill="currentColor" />{{
-            state?.bot ? 'Detener bot' : 'Iniciar bot'
+            state?.bot ? (isDeriv ? 'Detener bot local' : 'Detener bot') : 'Iniciar bot'
           }}
         </button>
-        <button class="secondary" v-else @click="bot('unlock')">Desbloquear</button>
+        <button class="secondary" v-else-if="state?.stopped" @click="bot('unlock')">Desbloquear</button>
         <button
           class="secondary kill"
           title="Parada de emergencia"
@@ -245,10 +255,11 @@ onUnmounted(() => {
     <div class="notice positive" v-else-if="state?.bot">
       Bot local activo · {{ state.bot.symbol }} · {{ timeLabel(state.bot.period) }} ·
       {{ money(state.settings.stake) }} por operación · Próxima evaluación
-      {{ clock(state.bot.last + state.bot.period * 60) }} UTC
+      {{ clock(state.bot.last + state.bot.period * 60) }} {{ zoneLabel }}
     </div>
+    <div class="notice" v-if="analysisNotice && !isHome">{{ analysisNotice }}</div>
     <template v-if="state">
-      <div class="stack" v-if="isHome">
+      <div class="stack" v-if="isHome && !isDeriv">
         <Stats :state="state" />
         <div class="workspace">
           <MarketChart :data="analysis" v-model:symbol="symbol" v-model:period="period" />
@@ -263,12 +274,13 @@ onUnmounted(() => {
           @skill="openSkill"
           @go="go"
         />
-        <Trades :trades="state.trades" @more="go('Operaciones')" />
+        <Trades :state="state" :trades="state.trades" @more="go('Operaciones')" />
       </div>
-      <Trades v-else-if="page === 'Operaciones'" :trades="state.trades" all />
-      <Econometrics v-else-if="page === 'Econometría'" :market="market" />
-      <DerivDemo v-else-if="page === 'Deriv DEMO'" :notice="derivNotice" />
-      <RealData v-else-if="page === 'Datos reales'" />
+      <Trades :state="state" v-else-if="page === 'Operaciones'" :trades="state.trades" all />
+      <Econometrics :state="state" v-else-if="page === 'Econometría'" :market="market" />
+      <DerivDemo v-else-if="isHome" :analysis-notice="analysisNotice" :symbols-available="state.symbols" :market="market" :analysis="analysis" @open="openMarket"
+        @info="open('Señal de IA')" @go="go" :online="online" :stopped="state.stopped || !!error" :notice="derivNotice" />
+      <RealData :market="isDeriv ? market : undefined" v-else-if="page === 'Datos reales'" />
       <Skills
         v-else-if="page === 'Skills'"
         :state="state"
@@ -290,8 +302,9 @@ onUnmounted(() => {
         @bot="bot"
       />
     </template>
-    <div v-else-if="!error" class="loading panel" role="status">Preparando la simulación…</div>
-    <footer>
+    <div v-else-if="!error" class="loading panel" role="status">Preparando la terminal…</div>
+    <footer v-if="isDeriv">Deriv DEMO · Precios de la API · Contratos con dinero virtual</footer>
+    <footer v-else>
       Simulador local · Precios sintéticos e historial inicial de ejemplo · Sin conexión a IQ Option
     </footer>
   </main>
@@ -350,14 +363,13 @@ onUnmounted(() => {
       </template>
       <p v-else-if="modal === 'Señal de IA'">
         La confianza es el promedio más alto de las probabilidades de compra, venta o espera de los
-        modelos activos. El bot espera si no alcanza el umbral de
-        {{ Math.round((state?.settings.threshold ?? 0) * 100) }}%. Se calcula al cierre de cada vela
-        sintética y no garantiza resultados.
+        modelos activos. La señal indica espera si no alcanza el umbral de
+        {{ Math.round((state?.settings.threshold ?? 0) * 100) }}%. Se calcula al cierre de cada vela y no garantiza resultados.
       </p>
-      <div v-else-if="modal === 'Actividad local'">
+      <div v-else-if="modal === 'Actividad'">
         <details v-for="ev in state?.events" :key="ev.at">
           <summary>
-            {{ ev.event }}<small>{{ new Date(ev.at).toLocaleString('es-PE') }}</small>
+            {{ ev.event }}<small>{{ dateTime(ev.at) }}</small>
           </summary>
           <pre>{{ JSON.stringify(ev.details, null, 2) }}</pre>
         </details>

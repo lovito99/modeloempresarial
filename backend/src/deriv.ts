@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   Deriv,
+  DERIV_PERIODS,
   DerivError,
   authorizeUrl,
   derivConfig,
@@ -83,7 +84,7 @@ export const derivCandles = z.strictObject({
   period: z.coerce
     .number()
     .int()
-    .refine((n) => [1, 5, 15, 30, 60].includes(n)),
+    .refine((n) => DERIV_PERIODS.includes(n)),
 })
 export const derivOrder = z.strictObject({
   symbol: derivSymbol,
@@ -101,6 +102,39 @@ export function required() {
 
 export async function migrateDeriv() {
   await db.query(`
+CREATE TABLE IF NOT EXISTS deriv_balances (
+  account_id text NOT NULL,
+  currency text NOT NULL,
+  balance numeric NOT NULL,
+  minute bigint NOT NULL,
+  observed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, minute)
+);
+CREATE TABLE IF NOT EXISTS deriv_simulations (
+  id serial PRIMARY KEY,
+  account_id text NOT NULL,
+  created timestamptz NOT NULL DEFAULT now(),
+  symbol text NOT NULL,
+  period int NOT NULL CONSTRAINT deriv_simulations_period_v3 CHECK (period IN (${DERIV_PERIODS.join(',')})),
+  symbols text[] NOT NULL,
+  stake numeric NOT NULL CHECK (stake>0),
+  payout numeric NOT NULL CHECK (payout>0 AND payout<=1),
+  first_ts int NOT NULL,
+  last_ts int NOT NULL,
+  training int NOT NULL,
+  tested int NOT NULL,
+  skipped int NOT NULL,
+  metrics jsonb NOT NULL,
+  predictions jsonb NOT NULL
+);
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='deriv_simulations'::regclass AND conname='deriv_simulations_period_check') THEN
+    ALTER TABLE deriv_simulations DROP CONSTRAINT deriv_simulations_period_check,
+      ADD CONSTRAINT deriv_simulations_period_v3 CHECK (period IN (${DERIV_PERIODS.join(',')}));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS deriv_simulations_history ON deriv_simulations(account_id, symbol, period, id DESC);
 CREATE TABLE IF NOT EXISTS broker_trades (
   id serial PRIMARY KEY,
   broker text NOT NULL DEFAULT 'deriv',
@@ -142,7 +176,19 @@ export async function status() {
   await deriv.connect()
   const balance = await deriv.balance()
   const a = deriv.account!
+  await db.query(
+    `INSERT INTO deriv_balances(account_id,currency,balance,minute)
+     VALUES ($1,$2,$3,floor(extract(epoch FROM now())/60))
+     ON CONFLICT (account_id,minute) DO UPDATE
+     SET balance=EXCLUDED.balance, currency=EXCLUDED.currency, observed_at=now()
+     WHERE deriv_balances.balance IS DISTINCT FROM EXCLUDED.balance OR deriv_balances.currency<>EXCLUDED.currency`,
+    [a.account_id, balance.currency, balance.balance],
+  )
+  const { rows } = await db.query(
+    'SELECT coalesce(sum(profit),0) AS pnl FROM broker_trades WHERE account_id=$1', [a.account_id],
+  )
   return {
+    pnl: rows[0].pnl,
     ...base,
     connected: deriv.connected,
     account: { id: a.account_id, type: a.account_type, currency: a.currency, group: a.group },
@@ -150,13 +196,19 @@ export async function status() {
   }
 }
 
+export async function demoId() {
+  const d = required()
+  await d.connect()
+  return d.account!.account_id
+}
+
 export async function trades() {
-  return (await db.query('SELECT * FROM broker_trades ORDER BY id DESC LIMIT 100')).rows
+  return (await db.query('SELECT * FROM broker_trades WHERE account_id=$1 ORDER BY id DESC LIMIT 100', [await demoId()])).rows
 }
 
 export async function order(input: z.infer<typeof derivOrder>, maxOpen: number) {
   const d = required()
-  const open = (await db.query("SELECT count(*)::int n FROM broker_trades WHERE status='open'")).rows[0].n
+  const open = (await db.query("SELECT count(*)::int n FROM broker_trades WHERE status='open' AND account_id=$1", [await demoId()])).rows[0].n
   if (open >= maxOpen) throw new DerivError('Límite de operaciones simultáneas (Riesgo → Operaciones simultáneas)')
   const r = await d.buy(input)
   const expiry = r.start_time + input.minutes * 60
@@ -184,9 +236,14 @@ let lastSettle = 0
 export async function settleDeriv(now: number) {
   if (!deriv || !deriv.authenticated || now - lastSettle < 10) return false
   lastSettle = now
+  if (!deriv.account) {
+    const pending = await db.query("SELECT 1 FROM broker_trades WHERE status='open' AND expiry<=$1 LIMIT 1", [now])
+    if (!pending.rowCount) return false
+  }
   const { rows } = await db.query(
-    "SELECT id, contract_id FROM broker_trades WHERE status='open' AND expiry<=$1 ORDER BY expiry LIMIT 20",
-    [now],
+    `SELECT id, contract_id FROM broker_trades
+     WHERE status='open' AND expiry<=$1 AND account_id=$2 ORDER BY expiry LIMIT 20`,
+    [now, await demoId()],
   )
   let changed = false
   for (const row of rows) {

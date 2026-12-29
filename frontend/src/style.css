@@ -141,7 +141,7 @@ header {
 .brand,
 nav,
 .top-right,
-.utc,
+.terminal-clock,
 .controls,
 .title,
 .page-head,
@@ -151,7 +151,7 @@ nav,
 }
 .top {
   height: 74px;
-  gap: clamp(28px, 4vw, 72px);
+  gap: 28px;
 }
 .brand {
   font-size: 23px;
@@ -165,7 +165,7 @@ nav,
 }
 nav {
   height: 100%;
-  gap: clamp(16px, 2.15vw, 38px);
+  gap: clamp(14px, 1.25vw, 22px);
 }
 nav button {
   height: 100%;
@@ -191,7 +191,8 @@ nav button[aria-current]::after {
   margin-left: auto;
   gap: 16px;
 }
-.utc {
+.terminal-clock {
+  white-space: nowrap;
   font-size: 12px;
   gap: 7px;
   color: var(--muted);
@@ -479,21 +480,21 @@ pre {
     margin-bottom: 32px;
   }
 }
-@media (max-width: 1250px) {
+@media (max-width: 1450px) {
   .wrap {
     width: 94%;
   }
   .top {
     gap: 32px;
   }
-  .utc {
-    display: none;
-  }
   nav {
-    gap: 22px;
+    gap: 15px;
   }
 }
-@media (max-width: 1100px) {
+@media (min-width: 1181px) and (max-width: 1340px) {
+  nav button svg { display: none; }
+}
+@media (max-width: 1300px) {
   :root {
     --gap: 14px;
   }
@@ -514,7 +515,7 @@ pre {
     gap: 6px;
   }
 }
-@media (max-width: 990px) {
+@media (max-width: 1180px) {
   .top {
     height: 64px;
     gap: 12px;
@@ -546,7 +547,7 @@ pre {
   nav button[aria-current]::after {
     display: none;
   }
-  .utc {
+  .terminal-clock {
     display: flex;
   }
   .workspace {
@@ -596,7 +597,12 @@ pre {
   .brand img {
     width: 30px;
   }
-  .utc,
+  .terminal-clock {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 11px;
+  }
+  .terminal-clock svg,
   .user > svg {
     display: none;
   }

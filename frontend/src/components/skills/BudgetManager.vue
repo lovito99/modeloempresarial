@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { zoneLabel } from '../../time'
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { PiggyBank } from 'lucide-vue-next'
@@ -19,8 +21,8 @@ async function save() {
   message.value = ''
   failed.value = false
   try {
-    await api('budget', form.value)
-    message.value = 'Presupuesto guardado. El bot y las órdenes manuales lo respetan.'
+    await api(pathFor(props.state, 'budget'), form.value)
+    message.value = 'Presupuesto guardado. Se aplicará a las nuevas órdenes.'
     emit('reload')
   } catch (e) {
     message.value = (e as Error).message
@@ -47,8 +49,8 @@ const rows = computed(() => {
     <form class="panel box" @submit.prevent="save">
       <h2><PiggyBank :size="20" class="blue-text" />Budget Manager</h2>
       <p>
-        Topes por periodo en UTC (la semana empieza el lunes). Con 0 la regla queda desactivada. Al
-        alcanzarse, se bloquean nuevas entradas del bot y manuales.
+        Topes por periodo en {{ zoneLabel }} (la semana empieza el lunes). Con 0 la regla queda desactivada. Al
+        alcanzarse, se bloquean nuevas entradas.
       </p>
       <fieldset class="fields" :disabled="busy">
         <label>Objetivo diario (USD)<input type="number" min="0" max="100000" step="1" required v-model.number="form.dailyTarget" /></label>
@@ -68,7 +70,7 @@ const rows = computed(() => {
         </span>
         <small v-else class="hint">Sin límite</small>
       </div>
-      <p class="hint">Incluye el historial de ejemplo, como el límite de pérdida diaria.</p>
+      <p class="hint">{{ state.account === 'deriv' ? 'Solo incluye contratos DEMO registrados en Angelo.' : 'Incluye el historial de ejemplo.' }}</p>
     </section>
   </div>
 </template>

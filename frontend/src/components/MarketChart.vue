@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clock, dateTime } from '../time'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ChevronDown, Maximize, Minimize, SlidersHorizontal } from 'lucide-vue-next'
 import {
@@ -39,7 +40,9 @@ onMounted(() => {
     autoSize: true,
     layout: { fontFamily: 'Inter Variable, sans-serif', fontSize: 11, textColor: '#66758a' },
     grid: { vertLines: { color: '#f0f3f7' }, horzLines: { color: '#edf1f7' } },
+    localization: { timeFormatter: (t: UTCTimestamp) => dateTime(t).slice(0, 16) },
     timeScale: {
+      tickMarkFormatter: (t: UTCTimestamp) => typeof t === 'number' ? clock(t).slice(0, 5) : null,
       timeVisible: true,
       secondsVisible: false,
       borderVisible: false,

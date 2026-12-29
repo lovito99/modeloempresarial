@@ -9,3 +9,9 @@ import { resolve } from 'node:path'
 for (const file of [resolve(process.cwd(), '.env'), resolve(process.cwd(), '..', '.env')]) {
   if (existsSync(file)) process.loadEnvFile(file)
 }
+
+// Use a named zone for the terminal and calendar boundaries. Market timestamps stay absolute.
+export const timeZone = new Intl.DateTimeFormat('es-PE', {
+  timeZone: process.env.TZ?.trim() || 'America/Lima',
+}).resolvedOptions().timeZone
+process.env.TZ = timeZone

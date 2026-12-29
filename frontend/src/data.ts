@@ -1,14 +1,15 @@
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { timeZone } from './time'
+export { clock, day } from './time'
+import { ref, computed, onMounted, onUnmounted, watch, type Ref } from 'vue'
 export const symbols = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD']
 export const periods = [1, 5, 15, 30, 60]
+export const derivPeriods = [1, 2, 3, 5, 10, 15, 30, 60, 120, 240, 480, 1440]
+export const periodsFor = (state:State) => state.account==='deriv' ? derivPeriods : periods
 export const models = ['XGBoost', 'LightGBM', 'Random Forest']
-export const timeLabel = (n: number) => (n === 60 ? '1h' : n + 'm')
+export const timeLabel = (n: number) => (n===1440 ? '1D' : n%60===0 ? n/60+'h' : n+'m')
 export const money = (n: number, sign = false) =>
   (sign && n > 0 ? '+' : '') + n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 export const price = (n: number) => n.toFixed(n > 10 ? 3 : 5)
-export const clock = (n: number) => new Date(n * 1000).toISOString().slice(11, 19)
-export const day = (n: number) =>
-  new Date(n * 1000).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', timeZone: 'UTC' })
 export type Market = { symbol: string; period: number }
 export type Trade = Market & {
   id: number
@@ -19,7 +20,8 @@ export type Trade = Market & {
   entry: number
   stake: number
   sample: boolean
-  source: 'bot' | 'manual' | 'sample'
+  source: 'bot' | 'manual' | 'sample' | 'deriv'
+  payout?: number
 }
 export type Settings = {
   enabled: string[]
@@ -45,7 +47,11 @@ export type Alert = {
   triggered_price: number | null
 }
 export type State = {
-  account: 'local'
+  timeZone: string
+  account: 'local' | 'deriv'
+  symbols?: string[]
+  connected?: boolean
+  active?: Market
   epoch: number
   alerts: Alert[]
   bot: (Market & { last: number }) | null
@@ -71,8 +77,33 @@ export type Candle = {
   volume: number
 }
 export type Prediction = { side: string; confidence: number; accuracy: number }
-export type Analysis = Prediction & { models: (Prediction & { name: string })[]; candles: Candle[] }
-export type Result = { wins: number; trades: number; net: number; drawdown: number; curve: number[] }
+export type Analysis = Prediction & {
+  validation?: number
+  samples?: number
+  baseline?: number
+  runId?: number
+  last?: number
+  stale?: boolean
+  history?: {
+    run_id: number
+    issued_at: string
+    target: string
+    side: string
+    confidence: number
+    actual: string | null
+  }[]
+  live?: { total: number; correct: number; directional: number; hits: number }
+  models: (Prediction & { name: string })[]
+  candles: Candle[]
+}
+export type Result = {
+  skipped?: number
+  wins: number
+  trades: number
+  net: number
+  drawdown: number
+  curve: number[]
+}
 export type MeanModel = {
   family: string
   series: 'returns' | 'log_price'
@@ -120,70 +151,106 @@ export function modelName({ family, order: [p, d, q] }: MeanModel) {
   const args = { AR: [p], MA: [q], ARMA: [p, q], ARIMA: [p, d, q] }[family]
   return args ? `${family}(${args.join(',')})` : 'Media constante'
 }
-export const direction = (side: string) =>
-  side === 'BUY' ? 'Compra' : side === 'SELL' ? 'Venta' : 'Espera'
-export const color = (side: string) =>
-  side === 'BUY' ? 'positive' : side === 'SELL' ? 'negative' : 'neutral'
+export const direction = (side: string) => (side === 'BUY' ? 'Compra' : side === 'SELL' ? 'Venta' : 'Espera')
+export const color = (side: string) => (side === 'BUY' ? 'positive' : side === 'SELL' ? 'negative' : 'neutral')
 export async function api<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(
-    '/api/' + path,
-    body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-      : {},
-  )
+  const url = '/api/' + path
+  const options = body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : {}
+  let response = await fetch(url, options)
+  // Vite can return a transient 500 during a backend restart. Never replay a POST.
+  if (
+    !body &&
+    (path === 'state' || path === 'deriv/state' || path === 'deriv/status') &&
+    [500, 503].includes(response.status)
+  ) {
+    await new Promise((resolve) => window.setTimeout(resolve, 1000))
+    response = await fetch(url)
+  }
   const result = await response.json().catch(() => null)
   if (!response.ok || !result) throw Error(result?.error ?? 'No se pudo conectar con la terminal')
   return result
 }
-export function useTerminal() {
+export const pathFor = (state: State, path: string) => (state.account === 'deriv' ? 'deriv/' : '') + path
+export const symbolsFor = (state: State) => (state.account === 'deriv' ? (state.symbols ?? []) : symbols)
+export function useTerminal(isDeriv: Ref<boolean>) {
   const state = ref<State>(),
     analysis = ref<Analysis>(),
+    analysisNotice = ref(''),
     error = ref(''),
     online = ref(false)
-  const symbol = ref(symbols[0]),
-    period = ref(5)
+  const symbol = ref(isDeriv.value ? 'frxEURUSD' : symbols[0]),
+    period = ref(isDeriv.value ? 1 : 5)
   const market = computed(() => ({ symbol: symbol.value, period: period.value }))
+  let selectMarket = false
   let seq = 0,
     ws: WebSocket,
     timeout: number,
-    ended = false
+    ended = false,
+    reconnectDelay = 1000
   async function load() {
     const id = ++seq
     try {
-      const snapshot = await api<State>('state')
+      const snapshot = await api<State>(isDeriv.value ? 'deriv/state' : 'state')
       if (id !== seq) return
-      if (snapshot.account !== 'local') {
+      if (snapshot.account !== (isDeriv.value ? 'deriv' : 'local')) {
         state.value = undefined
         analysis.value = undefined
-        throw Error('No se pudo verificar el origen de la cuenta local')
+        throw Error('No se pudo verificar el origen de la cuenta')
       }
+      if (!state.value && snapshot.active) {
+        symbol.value = snapshot.active.symbol
+        period.value = snapshot.active.period
+      }
+      timeZone.value = snapshot.timeZone
       state.value = snapshot
-      const data = await api<Analysis>(
-        'market?' + new URLSearchParams({ symbol: symbol.value, period: String(period.value) }),
-      )
+      const query = new URLSearchParams({ symbol: symbol.value, period: String(period.value) })
+      const changed =
+        selectMarket && (snapshot.active?.symbol !== symbol.value || snapshot.active?.period !== period.value)
+      const data =
+        isDeriv.value && changed
+          ? await api<Analysis>('deriv/learn', market.value)
+          : await api<Analysis>((isDeriv.value ? 'deriv/analysis?' : 'market?') + query)
       if (id === seq) {
-        analysis.value = data
+        selectMarket = false
+        analysisNotice.value = 'unavailable' in data ? String(data.unavailable) : ''
+        analysis.value = analysisNotice.value ? undefined : data
         error.value = ''
       }
     } catch (e) {
-      if (id === seq) error.value = (e as Error).message
+      if (id === seq) {
+        error.value = (e as Error).message
+        analysis.value = undefined
+      }
     }
   }
   function connect() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
     ws.onopen = () => {
+      if (ended) return
+      reconnectDelay = 1000
       online.value = true
       if (state.value || error.value) void load()
     }
     ws.onmessage = () => void load()
     ws.onclose = () => {
       online.value = false
-      if (!ended) timeout = window.setTimeout(connect, 3000)
+      if (!ended) {
+        ++seq
+        error.value = 'Se perdió la conexión con Angelo. Reintentando automáticamente…'
+        timeout = window.setTimeout(connect, reconnectDelay)
+        reconnectDelay = Math.min(30000, reconnectDelay * 2)
+      }
     }
   }
   watch(market, () => {
+    if (isDeriv.value) {
+      selectMarket = true
+    }
     analysis.value = undefined
-    void load()
+    analysisNotice.value = ''
+    if (online.value) void load()
   })
   onMounted(() => {
     void load()
@@ -194,7 +261,7 @@ export function useTerminal() {
     clearTimeout(timeout)
     ws?.close()
   })
-  return { state, analysis, error, online, symbol, period, market, load }
+  return { state, analysis, analysisNotice, error, online, symbol, period, market, load }
 }
 
 export type ScanRow = Market & {
@@ -208,12 +275,16 @@ export type ScanRow = Market & {
   atr: number
   flags: string[]
 }
-export const sources = { bot: 'Bot', manual: 'Manual', sample: 'Ejemplo' } as const
+export const sources = { deriv: 'Deriv DEMO', bot: 'Bot', manual: 'Manual', sample: 'Ejemplo' } as const
 export const usd = (n: number) =>
   n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'K' : '$' + n
 export const ago = (seconds: number) => {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - seconds))
-  return s < 3600 ? Math.max(1, Math.round(s / 60)) + ' min' : s < 86400 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d'
+  return s < 3600
+    ? Math.max(1, Math.round(s / 60)) + ' min'
+    : s < 86400
+      ? Math.round(s / 3600) + ' h'
+      : Math.round(s / 86400) + ' d'
 }
 /** Same rules as risk-engine/index.ts, for advice in the browser. The backend decides. */
 export function riskBlock(s: Settings, p: State['portfolio'], stopped: boolean, stake = s.stake) {
@@ -223,8 +294,7 @@ export function riskBlock(s: Settings, p: State['portfolio'], stopped: boolean, 
   if (p.reserved + stake > (p.balance * s.exposure) / 100) return 'Límite de exposición'
   if (s.dailyTarget && p.daily >= s.dailyTarget) return 'Objetivo diario alcanzado'
   if (s.weeklyLoss && p.weekly - p.reserved - stake < -s.weeklyLoss) return 'Límite de pérdida semanal'
-  if (s.monthlyBudget && p.monthly - p.reserved - stake < -s.monthlyBudget)
-    return 'Presupuesto mensual agotado'
+  if (s.monthlyBudget && p.monthly - p.reserved - stake < -s.monthlyBudget) return 'Presupuesto mensual agotado'
   return null
 }
 export const countdown = (s: number) =>

@@ -63,11 +63,16 @@ const minute = computed(() => Math.floor(props.time / 60))
         <i v-if="s.real" title="Datos reales externos">real</i>
       </button>
       <p class="hint">
-        <i>real</i> usa fuentes públicas externas. El resto trabaja con el simulador local.
+        <i>real</i> usa fuentes públicas externas. El resto usa {{ state.account === 'deriv' ? 'Deriv DEMO y el historial de la API' : 'el simulador local' }}.
       </p>
     </div>
     <div class="skill">
-      <component
+      <section v-if="active===7 && state.account==='deriv'" class="panel box">
+        <h2><Send :size="20" />Orden de Deriv DEMO · {{ market.symbol }}</h2>
+        <p>Revisa el activo, el importe y la duración en la terminal. Cada contrato con saldo virtual requiere confirmación.</p>
+        <button class="primary" @click="emit('go','Terminal')">Abrir orden DEMO</button>
+      </section>
+      <component v-else
         :is="skills[active].view"
         :state="state"
         :market="market"

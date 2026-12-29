@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { dateTime, timeZone, zoneLabel } from '../time'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { Database, RefreshCw, BrainCircuit, Sigma, Plus, X } from 'lucide-vue-next'
-import { api, timeLabel, periods, direction, color, modelName, type MeanModel } from '../data'
+import { api, timeLabel, derivPeriods, direction, color, modelName, type MeanModel, type Market } from '../data'
 import './skills/skills.css'
 
 type Series = {
@@ -37,7 +38,8 @@ const summary = ref<Summary>(),
   catalogue = ref<Instrument[]>([]),
   runs = ref<Run[]>([]),
   candles = ref<Candle[]>([])
-const form = ref({ symbol: 'frxEURUSD', period: 5, kind: 'clasificacion' as Run['kind'], horizon: 5 })
+const props = defineProps<{market?: Market}>()
+const form = ref({ symbol: props.market?.symbol ?? 'frxEURUSD', period: props.market?.period ?? 5, kind: 'clasificacion' as Run['kind'], horizon: 5 })
 const adding = ref('')
 const busy = ref(''),
   error = ref(''),
@@ -53,12 +55,13 @@ const markets: Record<string, string> = {
 const real = computed(() => summary.value?.series.filter((s) => s.source === 'deriv') ?? [])
 const synthetic = computed(() => summary.value?.series.filter((s) => s.source === 'synthetic') ?? [])
 const tracked = computed(() => catalogue.value.filter((i) => i.tracked))
+const selectable = computed(() => catalogue.value.filter(i => i.tracked || real.value.some(r => r.symbol === i.symbol)))
 const available = computed(() => catalogue.value.filter((i) => !i.tracked))
 const nameOf = (symbol: string) => catalogue.value.find((i) => i.symbol === symbol)?.name ?? symbol
 const total = computed(() => real.value.reduce((n, s) => n + s.candles, 0))
 const stored = computed(() => real.value.find((s) => s.symbol === form.value.symbol && s.period === form.value.period))
 const date = (t: number) =>
-  new Date(t * 1000).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+  new Date(t * 1000).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timeZone.value })
 const line = computed(() => {
   const y = candles.value.map((c) => c.close)
   if (y.length < 2) return ''
@@ -118,7 +121,7 @@ onMounted(() => {
 onUnmounted(() => clearInterval(timer))
 </script>
 <template>
-  <div class="stack">
+  <div class="skill stack">
     <div class="notice negative" v-if="error" role="alert">{{ error }}</div>
 
     <div class="two">
@@ -131,7 +134,7 @@ onUnmounted(() => clearInterval(timer))
         </div>
         <p>
           Precios <b>reales</b> del canal público de Deriv (sin cuenta). Se guardan en la tabla
-          <code>market_candles</code> hasta {{ summary?.depth.toLocaleString('es-PE') }} velas por activo e intervalo.
+          <code>market_candles</code> con una meta inicial de {{ summary?.depth.toLocaleString('es-PE') }} velas por activo e intervalo.
         </p>
         <div class="metric">Velas reales guardadas<b>{{ total.toLocaleString('es-PE') }}</b></div>
         <div class="metric">Series (activo × intervalo)<b>{{ real.length }}</b></div>
@@ -177,7 +180,7 @@ onUnmounted(() => clearInterval(timer))
         <table>
           <thead>
             <tr>
-              <th>Activo</th><th>Intervalo</th><th class="num">Velas</th><th>Desde (UTC)</th><th>Hasta (UTC)</th><th>Historial</th><th>Estado</th>
+              <th>Activo</th><th>Intervalo</th><th class="num">Velas</th><th>Desde ({{ zoneLabel }})</th><th>Hasta ({{ zoneLabel }})</th><th>Historial</th><th>Estado</th>
             </tr>
           </thead>
           <tbody>
@@ -193,7 +196,7 @@ onUnmounted(() => clearInterval(timer))
           </tbody>
         </table>
       </div>
-      <p class="hint" v-if="synthetic.length">
+      <p class="hint" v-if="!market && synthetic.length">
         Además hay {{ synthetic.reduce((n, s) => n + s.candles, 0).toLocaleString('es-PE') }} velas sintéticas del simulador
         (<code>source = 'synthetic'</code>).
       </p>
@@ -205,12 +208,12 @@ onUnmounted(() => clearInterval(timer))
         <fieldset class="fields" :disabled="!!busy">
           <label
             >Activo<select v-model="form.symbol">
-              <option v-for="i in tracked" :key="i.symbol" :value="i.symbol">{{ i.name }}</option>
+              <option v-for="i in selectable" :key="i.symbol" :value="i.symbol">{{ i.name }}</option>
             </select></label
           >
           <label
             >Intervalo<select v-model="form.period">
-              <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+              <option v-for="p in derivPeriods" :key="p" :value="p">{{ timeLabel(p) }}</option>
             </select></label
           >
           <label
@@ -270,7 +273,7 @@ onUnmounted(() => clearInterval(timer))
           <tbody>
             <tr v-for="r in runs" :key="r.id">
               <td>{{ r.id }}</td>
-              <td>{{ new Date(r.at).toLocaleString('es-PE') }}</td>
+              <td>{{ dateTime(r.at) }}</td>
               <td>{{ r.kind === 'clasificacion' ? 'Clasificación' : 'Econometría' }}</td>
               <td>{{ nameOf(r.symbol) }} · {{ timeLabel(r.period) }}</td>
               <td class="num">{{ r.samples.toLocaleString('es-PE') }}</td>

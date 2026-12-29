@@ -1,6 +1,6 @@
 # Angelo · AI Trading Platform
 
-Terminal local de simulación para una sola cuenta. Usa precios **sintéticos** y un historial ilustrativo. No accede a IQ Option, no recibe credenciales y no tiene ejecución real.
+Angelo abre **Deriv DEMO** como cuenta principal. Las herramientas consultan precios de la API guardados en PostgreSQL y los contratos usan saldo virtual. El menú de cuenta permite abrir el [simulador local](http://localhost:5173/#local) con precios generados e historial de ejemplo. La ejecución con dinero real está deshabilitada.
 
 ## Inicio rápido
 
@@ -9,10 +9,16 @@ Terminal local de simulación para una sola cuenta. Usa precios **sintéticos** 
 | Archivo | Lo lee | Contenido |
 | --- | --- | --- |
 | `.env` (raíz) | Docker Compose | `PORT`, `POSTGRES_PASSWORD`, `FINNHUB_API_KEY` (motor de IA) |
-| `backend/.env` | Backend (Docker vía `env_file`, y `npm run dev`) | Deriv: `DERIV_APP_ID`, `DERIV_REDIRECT_URI`, `DERIV_TOKEN`, límites y recolección de datos |
+| `backend/.env` | Backend (Docker vía `env_file`, y `npm run dev`) | `TZ`, `DERIV_APP_ID`, `DERIV_REDIRECT_URI`, `DERIV_TOKEN`, límites y recolección de datos |
 | `frontend/.env` | Vite (`npm run dev`) | `BACKEND_URL` y `DEV_PORT`. Sin secretos: no se incluye en la imagen y no llega al navegador |
 
 Cada uno tiene su `.env.example`. Copia el ejemplo, quita `.example` y completa los valores. Git ignora los tres `.env`.
+
+### Zona horaria
+
+Configura `TZ=America/Lima` en `backend/.env`. El backend envía la zona horaria a las dos cuentas de la terminal. Los relojes, alertas, historiales, archivos CSV y Time Machine usan esa zona, incluso si el navegador está en otro país. Los límites diarios, semanales y mensuales comienzan a las 00:00 locales del día, del lunes y del primer día del mes, respectivamente. Las velas y los vencimientos conservan sus instantes originales en UTC.
+
+Para cambiar de zona usa un identificador IANA y reinicia el backend. En desarrollo vuelve a ejecutar `npm run dev` desde `backend`. Con Docker Compose ejecuta `docker compose up -d --force-recreate --no-deps backend` desde la raíz. La zona se actualiza al recibir el estado de la cuenta.
 
 
 Con Docker y Docker Compose, desde esta carpeta, ejecuta
@@ -26,7 +32,7 @@ Abre [la terminal](http://127.0.0.1:8088). Para cambiar el puerto, define `PORT`
 
 El frontend se compila con [Node de Chainguard](https://images.chainguard.dev/directory/image/node/overview) y se sirve con [Nginx de Chainguard](https://images.chainguard.dev/directory/image/nginx/overview) en el puerto interno 8080. Las dos imágenes se fijan por SHA-256 en `frontend/Dockerfile`. Para incorporar una actualización hay que cambiar el identificador correspondiente y reconstruir el frontend con `docker compose up -d --build --no-deps frontend`.
 
-El panel se publica solo en la interfaz local. No incluye autenticación ni separación de usuarios. Todas las pestañas comparten la cuenta. Si se cambia `POSTGRES_PASSWORD`, debe configurarse antes de inicializar la base. El valor predeterminado es exclusivo de el simulador local.
+El panel se publica solo en la interfaz local. No incluye autenticación ni separación de usuarios. Todas las pestañas comparten la cuenta. Si se cambia `POSTGRES_PASSWORD`, debe configurarse antes de inicializar la base. El valor predeterminado es exclusivo del entorno local.
 
 ## Cuenta de práctica de IQ Option
 
@@ -54,18 +60,68 @@ Flujo de conexión (`broker-adapters/deriv`): `GET /trading/v1/options/accounts`
 | `GET /api/deriv/callback` | Retorno de Deriv: canjea el código |
 | `POST /api/deriv/logout` | Borra la sesión |
 | `GET /api/deriv/status` | Sesión, cuenta DEMO, conexión y saldo |
-| `GET /api/deriv/symbols` | Divisas e índices sintéticos activos |
-| `GET /api/deriv/candles?symbol&period` | Últimas 240 velas reales |
+| `GET /api/deriv/symbols` | Activos disponibles en el catálogo de la cuenta |
+| `GET /api/deriv/durations?symbol=frxEURUSD` | Minutos disponibles para Sube (`BUY`) y Baja (`SELL`) según el activo |
+| `GET /api/deriv/chart?symbol=frxEURUSD&period=5` | Hasta 5.000 velas cerradas de PostgreSQL y la vela en formación por separado. Con `update=1` devuelve los últimos cinco cierres |
+| `GET /api/deriv/candles?symbol&period` | Guarda velas cerradas en PostgreSQL y devuelve las últimas 240 |
 | `POST /api/deriv/order` | Compra con confirmación: `{symbol, side, stake, minutes, confirm: true}` |
-| `GET /api/deriv/trades` | Contratos guardados en `broker_trades` |
+| `GET /api/deriv/trades` | Últimos 100 contratos de la cuenta DEMO activa |
+| `POST /api/deriv/simulations` | Ejecuta y guarda la comparación histórica de seis modelos |
+| `GET /api/deriv/simulations?symbol=frxEURUSD&period=1` | Últimas 30 simulaciones de la cuenta para esa serie |
+| `GET /api/deriv/simulations/:id` | Métricas y pronósticos por vela de una simulación de la cuenta |
+
+El selector de duración consulta [los contratos disponibles en Deriv](https://developers.deriv.com/comparison/contracts-for/) y muestra los minutos enteros admitidos entre 1 y 60. El intervalo del gráfico es independiente. Antes de solicitar precio, el backend vuelve a validar la duración para la dirección elegida. Una duración incompatible devuelve HTTP 422 y se cancela el envío. Si se interrumpe la conexión con Angelo, la interfaz descarta la confirmación pendiente y reconecta sin repetir compras.
 
 Los contratos se guardan en la tabla `broker_trades`, separada del saldo del simulador. El ciclo del backend consulta cada 10 s los contratos vencidos y registra su resultado. Cada orden respeta la parada de emergencia, el límite de operaciones simultáneas de **Riesgo** y `DERIV_MAX_STAKE`. El token nunca se envía al navegador: el de OAuth se guarda en `broker_auth` de la base local y el PAT solo vive en el entorno del backend. Las divisas cierran el fin de semana; los índices sintéticos operan 24/7. El bot del simulador no opera en Deriv.
+
+### Aprendizaje con precios de la API
+
+El backend crea las tablas al iniciar y conserva los datos existentes. Abre [Deriv DEMO](http://localhost:5173/#deriv) y selecciona el activo y el período en el gráfico. El último cambio válido fija la serie compartida que sigue aprendiendo con la página cerrada. El ajuste inicial toma los parámetros de la instalación. Después, **Modelos IA**, **Riesgo** y **Budget Manager** guardan sus cambios en un perfil propio de Deriv. La parada de emergencia es común.
+
+- El recolector consulta [ticks_history de Deriv](https://developers.deriv.com/comparison/ticks-history/). La clasificación necesita entre 400 y 1.800 velas cerradas de la fuente `deriv`. Con `DERIV_FEED=0` se detienen la recolección y el aprendizaje en segundo plano. El gráfico autenticado puede seguir guardando cierres mientras esté abierto.
+- Una vez por minuto se revisa la serie activa. Se reutiliza el cálculo mientras coincidan la ventana y los parámetros. Con un cierre nuevo se vuelven a ajustar XGBoost, LightGBM y Random Forest según los modelos habilitados. Se excluyen las etiquetas que cruzan huecos temporales. El ajuste final incorpora los movimientos ya observados. Los resultados de contratos y las noticias quedan fuera del entrenamiento.
+- La [validación cronológica](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html) reserva el último 20 % de ejemplos, hasta 300, y compara la clasificación de máxima probabilidad con la frecuencia de la clase mayoritaria. El ajuste final emplea todas las etiquetas disponibles y aplica el umbral configurado para emitir una señal.
+- **Historial de señales** conserva la primera señal emitida antes del siguiente cierre. Cuando llega la vela siguiente exacta se determina subida, bajada o neutralidad con una banda del 8 % del rango previo. Las señales sin cierre quedan pendientes y se excluyen del recuento. Se muestran aparte los aciertos de compra o venta. Los recuentos acumulan configuraciones distintas de la misma serie. La predicción cubre una vela y el contrato puede durar más. Ningún aprendizaje ejecuta compras.
+- **Backtesting** usa tres tramos cronológicos con retorno hipotético. **Time Machine** ajusta los modelos con las velas cerradas hasta la hora elegida y comprueba después el resultado. Ambas pruebas se guardan sin modificar el saldo.
+
+| Ruta de Deriv | Uso |
+| --- | --- |
+| `GET /api/deriv/state` | Perfil de modelos, límites, operaciones, alertas y cartera virtual |
+| `POST /api/deriv/learn` | Seleccionar la serie para el aprendizaje en segundo plano con `symbol` y `period` |
+| `GET /api/deriv/analysis?symbol=frxEURUSD&period=1` | Clasificación, validación, últimas 20 señales y aciertos en vivo |
+| `POST /api/deriv/train` | Aplicar los parámetros de los clasificadores a Deriv |
+| `GET /api/deriv/scan` | Indicadores de hasta 60 series con 400 velas disponibles |
+| `GET /api/deriv/econometrics` | Estudio econométrico con activo, intervalo y horizonte |
+| `POST /api/deriv/backtest`, `POST /api/deriv/replay` | Simulaciones históricas con los precios de PostgreSQL |
+| `GET /api/deriv/risk/report` | Riesgo de los contratos de la cuenta DEMO registrados en Angelo |
+| `POST /api/deriv/risk`, `POST /api/deriv/budget` | Límites aplicados antes de una compra DEMO |
+| `POST /api/deriv/alerts`, `POST /api/deriv/alerts/delete` | Alertas de precio de un minuto |
+
+### Simular y guardar en Deriv DEMO
+
+En [Deriv DEMO](http://localhost:5173/#deriv), elige el activo y el intervalo del gráfico. Los botones superiores cambian la duración de la vela entre 1, 2, 3, 5, 10, 15 y 30 minutos, 1, 2, 4 y 8 horas o 1 día. **Vista** cambia el rango visible sin alterar el intervalo ni la duración de una orden. **Todo** ajusta la vista al historial cargado. Puedes desplazar el gráfico, ampliar con la rueda o los botones, inspeccionar valores OHLC, alternar entre velas y línea y ocultar las medias EMA 9 y EMA 21.
+
+La hora de apertura se muestra en la zona del backend. Las velas mantienen la alineación temporal de Deriv. El gráfico visible consulta la API cada tres segundos y aparta la vela en formación de los cierres que guarda. Si hay menos de 400 velas cerradas, puedes explorar el gráfico sin señal de IA. Con la pantalla abierta, Angelo consulta el saldo y los contratos cada 10 segundos. Guarda un registro de saldo por minuto y cuenta, y actualiza las velas cerradas sin duplicarlas. Para mantener la recolección de un activo con la pantalla cerrada, actívalo en **Datos reales**.
+
+En **Simulación histórica**, indica el importe y el porcentaje de ganancia por acierto. Pulsa **Simular y guardar**. Puedes recuperar una prueba en **Historial guardado** y descargar los rendimientos observados y pronosticados en puntos básicos con **Pronósticos CSV**. Esta acción no invoca la compra de contratos. El formulario **Orden DEMO** sigue siendo independiente y requiere confirmación.
+
+También puedes iniciar una simulación desde la API local con una sesión DEMO activa. Aquí el porcentaje se expresa como fracción.
+
+```sh
+curl -fsS http://localhost:3000/api/deriv/simulations \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"frxEURUSD","period":5,"stake":1,"payout":0.8}'
+```
+
+El backend solicita historial a Deriv y lee de PostgreSQL entre 400 y 1800 cierres comunes por activo. El panel reúne el activo elegido con hasta tres divisas del grupo EUR/USD, GBP/USD, USD/JPY y AUD/USD, o con los índices Volatility 100 y 50 para instrumentos sintéticos. Se eliminan los símbolos repetidos.
+
+El motor usa el 80 % inicial para el ajuste y evalúa el resto a una vela. Las pausas entre sesiones permanecen en la serie de ajuste. Se omiten las ventanas de prueba que contienen saltos de tiempo en las doce transiciones más recientes. Cada modelo predice Sube o Baja según el signo del rendimiento. Si predice cero, no opera. Si el precio empata, se pierde el importe. El resultado usa un pago hipotético fijo, sin comisiones. La fila de retorno cero sirve como referencia. El código compartido con el informe está en `ml-engine/econometrics/workshop.py`.
 
 ## Datos reales y modelado
 
 La pestaña **Datos reales** guarda precios reales de Deriv y entrena los modelos con ellos. La recolección usa el WebSocket **público** de Deriv (`wss://api.derivws.com/trading/v1/options/ws/public`), así que no necesita cuenta ni inicio de sesión.
 
-- **Recolección** (`backend/src/marketdata.ts`): al arrancar y luego cada minuto, el backend pide `ticks_history` (`style: candles`) para cada activo seguido en los 5 intervalos. Primero completa las velas nuevas y después retrocede página a página hasta `DERIV_FEED_DEPTH` velas (5,000 por defecto). Solo se guardan velas **cerradas** y alineadas al intervalo. Cada pasada hace como máximo 30 peticiones.
+- **Recolección** (`backend/src/marketdata.ts`): al arrancar y luego cada minuto, el backend pide `ticks_history` (`style: candles`) para cada activo seguido en los 5 intervalos base de 1, 5, 15, 30 y 60 minutos. Los demás intervalos se solicitan al seleccionarlos y se mantienen durante el aprendizaje de la serie activa. Primero completa las velas nuevas y después retrocede página a página hasta `DERIV_FEED_DEPTH` velas (5,000 por defecto). Solo se guardan velas **cerradas** y alineadas al intervalo. Cada pasada hace como máximo 30 peticiones.
 - **Activos**: por defecto EUR/USD, GBP/USD, USD/JPY, AUD/USD, BTC/USD y el índice sintético Volatility 100. Desde la pestaña se puede agregar o quitar cualquier activo del catálogo de Deriv (divisas, cripto, índices sintéticos, índices y materias primas). Deriv no ofrece USDT.
 - **Modelado**: **Entrenar con datos reales** envía hasta 5,000 velas al motor de IA. *Clasificación* usa XGBoost, LightGBM y Random Forest con los parámetros de **Modelos IA** y valida con el 20% final frente a la clase más frecuente (`POST /analyze_series`). *Econometría* aplica ARIMA-GARCH con backtest walk-forward (`POST /econometrics_series`). Cada entrenamiento se guarda en `model_runs`.
 
@@ -78,8 +134,14 @@ La pestaña **Datos reales** guarda precios reales de Deriv y entrena los modelo
 | `instruments` | Catálogo de Deriv: nombre, mercado, submercado, `pip_size` y `tracked` (si se recolecta) |
 | `market_series` | Estado de cada serie: historial completo, última sincronización y último error |
 | `model_runs` | Entrenamientos: tipo, activo, intervalo, velas usadas y su rango, parámetros, métricas y resultado completo |
-| `account`, `trades`, `alerts`, `audit` | Simulador local (sin cambios) |
+| `deriv_learning` | Serie activa y parámetros de modelos, riesgo y presupuesto |
+| `deriv_predictions` | Señal inicial, entrenamiento, hora de emisión y clase observada por vela |
+| `deriv_research` | Parámetros y resultados de Backtesting y Time Machine |
+| `deriv_alerts` | Condiciones y primer cierre de Deriv que alcanza el precio |
+| `account`, `trades`, `alerts`, `audit` | Simulador local, parada común y registro de eventos |
 | `broker_trades`, `broker_auth` | Contratos y sesión de Deriv DEMO |
+| `deriv_balances` | Saldo virtual y moneda por cuenta DEMO y minuto observado |
+| `deriv_simulations` | Cuenta, activo, intervalo, panel, parámetros, rango, métricas y pronósticos de cada prueba |
 
 Al arrancar, el backend migra automáticamente una base existente: copia la antigua tabla `candles` a `market_candles` con `source='synthetic'` y la reemplaza por la vista.
 
@@ -93,9 +155,11 @@ Al arrancar, el backend migra automáticamente una base existente: copia la anti
 | `POST /api/data/train` | `{symbol, period, kind, horizon}` entrena y guarda en `model_runs` |
 | `GET /api/data/runs` | Últimos 50 entrenamientos |
 
-## Primera simulación
+## Simulación opcional con el generador local
 
-1. En **Terminal**, selecciona un par y un intervalo. El gráfico muestra hasta 240 velas cerradas en UTC. El porcentaje junto al precio compara los últimos 72 intervalos. Puedes ocultar las medias y el volumen con el botón de indicadores.
+Selecciona **Simulador local** en el menú de cuenta para usar este modo.
+
+1. En **Terminal**, selecciona un par y un intervalo. El gráfico muestra hasta 240 velas cerradas en la zona horaria configurada. El porcentaje junto al precio compara los últimos 72 intervalos. Puedes ocultar las medias y el volumen con el botón de indicadores.
 2. En **Modelos IA**, elige clasificadores, cantidad de árboles, profundidad base y confianza mínima. **Entrenar y aplicar** actualiza la configuración compartida. La precisión compara tres clases en las 150 muestras finales de validación. Es distinta de la tasa de operaciones ganadas.
 3. En **Backtesting**, elige de 150 a 600 velas de prueba, el retorno, la comisión fija y el importe. El motor reentrena en tres ventanas de historial creciente y evalúa cada bloque posterior. La curva representa el resultado acumulado en dólares. Estas pruebas no modifican el saldo ni aplican los límites de la cuenta.
 4. En **Riesgo**, configura el importe fijo, las pérdidas diarias, el máximo de operaciones abiertas y la exposición. La calculadora es independiente de la configuración del bot.
@@ -105,31 +169,31 @@ Al arrancar, el backend migra automáticamente una base existente: copia la anti
 
 ## Skills
 
-La pestaña **Skills** reúne 11 herramientas. Las marcadas como *real* consultan fuentes públicas externas; las demás trabajan solo con el simulador local.
+La pestaña **Skills** reúne 11 herramientas. Las marcadas como *real* consultan fuentes públicas externas. Las demás siguen el origen elegido en el menú de cuenta. En Deriv, el escáner y las pruebas usan la base de datos de la API y el ejecutor abre el formulario de confirmación DEMO.
 
 | # | Skill | Qué hace |
 | --- | --- | --- |
-| 01 | Chart Scanner | Analiza los 4 pares en los 5 intervalos con medias, MACD, RSI, ADX, ATR y Bollinger, y los ordena por puntuación técnica. Al pulsar una fila se abre en la terminal. |
+| 01 | Chart Scanner | Analiza los activos e intervalos disponibles con medias, MACD, RSI, ADX, ATR y Bollinger, y los ordena por puntuación técnica. Al pulsar una fila se abre en la terminal. |
 | 02 | News Monitor *(real)* | Muestra titulares de los últimos 7 días del RSS de Google Noticias con un tono alcista o bajista estimado por palabras clave. |
 | 03 | Entry Timer | Cuenta atrás hasta el cierre de la vela y lista de comprobación: señal, precisión, escáner, RSI, límites y ventana de 15 s. |
 | 04 | Exit Planner | Seguimiento de las operaciones abiertas hasta su vencimiento y niveles de stop y objetivo calculados por ATR. |
-| 05 | Time Machine | Reentrena los modelos con los datos disponibles en un momento pasado (hasta 7 días antes del inicio de la cuenta) y compara su señal con lo que ocurrió después. |
-| 06 | Risk Manager | Tasa de acierto frente al punto de equilibrio, esperanza, factor de beneficio, caída máxima, rachas, Kelly y uso de cada límite. |
-| 07 | Budget Manager | Objetivo diario, pérdida semanal máxima y presupuesto mensual en UTC. Al alcanzarse se bloquean nuevas entradas del bot y manuales. Con 0 la regla queda desactivada. |
-| 08 | Order Executor | Órdenes manuales de compra o venta en el simulador local, con confirmación y los mismos límites que el bot. Sin dinero real. |
+| 05 | Time Machine | Reentrena los modelos con los datos disponibles en un momento pasado y compara su señal con lo que ocurrió después. |
+| 06 | Risk Manager | Tasa de acierto, esperanza, factor de beneficio, caída máxima, rachas y uso de los límites. Kelly y el punto de equilibrio con pago fijo solo se muestran en el simulador local. |
+| 07 | Budget Manager | Objetivo diario, pérdida semanal máxima y presupuesto mensual según la zona horaria del backend. Al alcanzarse se bloquean nuevas entradas del bot y manuales. Con 0 la regla queda desactivada. |
+| 08 | Order Executor | Órdenes manuales con confirmación y límites de la cuenta elegida. Sin dinero real. |
 | 09 | Price Alerts | Alertas de precio sobre el cierre de 1 minuto, con un máximo de 20 activas. Se registran en la campana y, si das permiso, como notificación del navegador. |
 | 10 | Earnings Analyst *(real)* | BPA real frente al estimado, tasa de sorpresas y calendario de los próximos 7 días. Usa la API de Finnhub y requiere `FINNHUB_API_KEY`. |
 | 11 | Pelosi Tracker *(real)* | Operaciones declaradas en los Periodic Transaction Reports oficiales de la Cámara de EE. UU. Busca por apellido. Las operaciones se declaran hasta 45 días después de realizarse. |
 
 Para Earnings Analyst, crea una clave gratuita en [Finnhub](https://finnhub.io), copia `.env.example` como `.env`, completa `FINNHUB_API_KEY` y ejecuta `docker compose up -d ml`. Si una fuente externa falla, el skill muestra el error y nunca inventa datos. El resto de la terminal sigue funcionando sin conexión.
 
-## Datos y comportamiento
+## Datos y comportamiento del simulador local
 
 - La cuenta parte de USD 10,000 y trae 128 operaciones de ejemplo. Estas cuentan en las estadísticas y en el resultado diario. El historial de ejemplo no procede de los modelos. Los gráficos pequeños resumen saldo acumulado, beneficio móvil de 12 operaciones, actividad por bloques de 8 horas y acierto acumulado.
 - El generador de minutos usa semillas fijas por activo y el reloj se ancla al inicio de la hora en que se creó la cuenta. Las series de 5, 15, 30 y 60 minutos se agregan desde el mismo historial. Esta versión limita el reloj simulado a 366 días por cuenta.
 - Los indicadores se calculan sobre 1,800 velas. La clase de entrenamiento depende del movimiento de la vela siguiente y de una banda del 8% del rango de la vela actual. La última vela no tiene etiqueta. Para la inferencia final se entrena con las 1,799 muestras etiquetadas. Los modelos viven en memoria durante el cálculo y la API guarda en caché los resultados por configuración y cierre.
 - La señal promedia las probabilidades de las tres clases con el mismo peso por modelo. El bot espera si la probabilidad máxima queda por debajo del umbral. Los porcentajes de confianza no están calibrados contra mercados reales.
-- Cada operación dura una vela. Un acierto suma el 80% del importe, un fallo o empate pierde el importe. El simulador no aplica comisiones ni deslizamiento. El límite diario empieza a las 00:00 UTC y reserva el importe en riesgo. No hay Martingala.
+- Cada operación dura una vela. Un acierto suma el 80% del importe, un fallo o empate pierde el importe. El simulador no aplica comisiones ni deslizamiento. El límite diario empieza a las 00:00 de la zona configurada y reserva el importe en riesgo. No hay Martingala.
 - Se rechazan señales con más de 15 segundos de retraso. La ejecución se bloquea ante errores del motor, una vela con cambio superior al 5% o precisión de validación inferior al 30%. Estos límites son ilustrativos. Un reinicio del backend detiene el bot. El estado de conexión del encabezado corresponde a la terminal local.
 - La simulación no estima la rentabilidad futura. Las tendencias del generador, los resultados precargados y los precios de ejecución simplificados limitan la interpretación de los resultados.
 
@@ -183,6 +247,8 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+Para probar el registro de señales y las alertas, configura las variables de conexión de PostgreSQL del backend y ejecuta `npx tsx --test src/derivLearning.integration.ts` desde `backend`. La prueba usa tablas temporales y revierte la transacción.
 
 Abre [el panel de desarrollo](http://localhost:5173). Vite reenvía la API y WebSocket al backend local del puerto 3000.
 

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DerivFeed, DerivError, type Candle } from '../../broker-adapters/deriv/index.js'
+import { DERIV_PERIODS, DerivFeed, DerivError, type Candle } from '../../broker-adapters/deriv/index.js'
 import { db, transaction, audit } from './store.js'
 import type { Account } from './config.js'
 
@@ -23,7 +23,7 @@ export const symbolParam = z.string().regex(/^[A-Za-z0-9_]{2,30}$/)
 const period = z.coerce
   .number()
   .int()
-  .refine((n) => (PERIODS as readonly number[]).includes(n))
+  .refine((n) => DERIV_PERIODS.includes(n))
 export const seriesQuery = z.strictObject({
   source: z.enum(['deriv', 'synthetic']).default('deriv'),
   symbol: symbolParam,
@@ -33,7 +33,7 @@ export const seriesQuery = z.strictObject({
 export const trackInput = z.strictObject({ symbol: symbolParam, tracked: z.boolean() })
 export const trainInput = z.strictObject({
   symbol: symbolParam,
-  period: z.int().refine((n) => (PERIODS as readonly number[]).includes(n)),
+  period: z.int().refine((n) => DERIV_PERIODS.includes(n)),
   kind: z.enum(['clasificacion', 'econometria']),
   horizon: z.int().min(1).max(20).default(5),
   limit: z.int().min(400).max(20000).default(5000),
@@ -41,14 +41,16 @@ export const trainInput = z.strictObject({
 
 type Row = { ts: string; open: number; high: number; low: number; close: number }
 
-async function upsert(symbol: string, p: number, candles: Candle[]) {
+export async function upsert(symbol: string, p: number, candles: Candle[]) {
   if (!candles.length) return 0
   const r = await db.query(
     `INSERT INTO market_candles(source,symbol,period,ts,open,high,low,close)
  SELECT 'deriv',$1,$2,time,open,high,low,close FROM jsonb_to_recordset($3)
  AS x(time bigint,open float8,high float8,low float8,close float8)
  ON CONFLICT (source,symbol,period,ts) DO UPDATE
- SET open=EXCLUDED.open, high=EXCLUDED.high, low=EXCLUDED.low, close=EXCLUDED.close`,
+ SET open=EXCLUDED.open, high=EXCLUDED.high, low=EXCLUDED.low, close=EXCLUDED.close
+ WHERE (market_candles.open,market_candles.high,market_candles.low,market_candles.close)
+ IS DISTINCT FROM (EXCLUDED.open,EXCLUDED.high,EXCLUDED.low,EXCLUDED.close)`,
     [symbol, p, JSON.stringify(candles)],
   )
   return r.rowCount ?? 0
@@ -94,9 +96,15 @@ export async function sync() {
         requests++
         // Walk forward in pages so a long pause leaves no gap: Deriv returns the latest page otherwise.
         const now = Math.floor(Date.now() / 1000)
-        const window = state.newest ? { start: state.newest, end: Math.min(now, state.newest + 1000 * step) } : {}
+        // A closed market can span several pages. Look past the weekend if the cursor stalls.
+        const window = state.newest ? { start: state.newest, end: Math.min(now, state.newest + 4900 * step) } : {}
         const candles = await feed.history(s.symbol, s.period, window)
         stored += await upsert(s.symbol, s.period, candles)
+        if (state.newest && window.end && window.end < now && requests < BUDGET &&
+            !candles.some(c => c.time > state.newest!)) {
+          requests++
+          stored += await upsert(s.symbol, s.period, await feed.history(s.symbol, s.period))
+        }
         await mark(s.symbol, s.period, null)
       } catch (e) {
         await mark(s.symbol, s.period, (e as Error).message)
@@ -147,7 +155,7 @@ async function stats(symbol: string, p: number) {
   }
 }
 
-async function mark(symbol: string, p: number, error: string | null, backfilled = false) {
+export async function mark(symbol: string, p: number, error: string | null, backfilled = false) {
   await db.query(
     `INSERT INTO market_series(source,symbol,period,backfilled,last_sync,last_error)
  VALUES('deriv',$1,$2,$3,now(),$4)
@@ -200,12 +208,12 @@ export async function track(symbol: string, tracked: boolean) {
   await transaction((c) => audit(c, tracked ? 'Recolección de datos activada' : 'Recolección de datos desactivada', { symbol }))
 }
 
-export async function series(source: string, symbol: string, p: number, limit: number) {
+export async function series(source: string, symbol: string, p: number, limit: number, end = Math.floor(Date.now()/1000) - p*60) {
   const { rows } = await db.query<Row>(
     `SELECT ts, open, high, low, close FROM (
        SELECT ts, open, high, low, close FROM market_candles
-       WHERE source=$1 AND symbol=$2 AND period=$3 ORDER BY ts DESC LIMIT $4) t ORDER BY ts`,
-    [source, symbol, p, limit],
+       WHERE source=$1 AND symbol=$2 AND period=$3 AND ts<=$5 ORDER BY ts DESC LIMIT $4) t ORDER BY ts`,
+    [source, symbol, p, limit, end],
   )
   return rows.map((r) => ({ time: Number(r.ts), open: r.open, high: r.high, low: r.low, close: r.close }))
 }
@@ -213,15 +221,25 @@ export async function series(source: string, symbol: string, p: number, limit: n
 /** Trains on stored real candles and records the run in model_runs. */
 export async function train(
   input: z.infer<typeof trainInput>,
-  a: Account,
+  a: Pick<Account, 'settings'>,
   ml: (path: string, body: object, timeout?: number) => Promise<any>,
+  stored?: Candle[],
 ) {
-  const candles = await series('deriv', input.symbol, input.period, input.limit)
+  const candles = stored ?? await series('deriv', input.symbol, input.period, input.limit)
   if (candles.length < 400)
     throw new DerivError(`Hay ${candles.length} velas guardadas de ${input.symbol}; se necesitan al menos 400. Espera la recolección.`)
   const { enabled, trees, depth, threshold } = a.settings
   const config =
-    input.kind === 'clasificacion' ? { enabled, trees, depth, threshold } : { horizon: input.horizon, test: 120, refit: 20 }
+    input.kind === 'clasificacion' ? { enabled, trees, depth, threshold, consecutive: true } : { horizon: input.horizon, test: 120, refit: 20 }
+  if (stored) {
+    const previous = await db.query(
+      `SELECT id, at, samples, metrics, result FROM model_runs WHERE source='deriv'
+       AND symbol=$1 AND period=$2 AND kind=$3 AND samples=$4 AND last_ts=$5 AND first_ts=$6 AND config=$7
+       ORDER BY at DESC LIMIT 1`,
+      [input.symbol, input.period, input.kind, candles.length, candles.at(-1)!.time, candles[0].time, config],
+    )
+    if (previous.rowCount) return previous.rows[0]
+  }
   const path = input.kind === 'clasificacion' ? '/analyze_series' : '/econometrics_series'
   const result = await ml(path, { symbol: input.symbol, period: input.period, candles, ...config }, 120000)
   const metrics =
@@ -269,4 +287,43 @@ export async function runs() {
       'SELECT id, at, kind, source, symbol, period, samples, first_ts, last_ts, config, metrics FROM model_runs ORDER BY id DESC LIMIT 50',
     )
   ).rows.map((r) => ({ ...r, first_ts: Number(r.first_ts), last_ts: Number(r.last_ts) }))
+}
+
+// Obtain closed prices for a newly selected market, including assets outside the collector list.
+export async function recent(symbol: string, period: number, limit: number) {
+  let bars = await series('deriv', symbol, period, limit)
+  if (ENABLED && (bars.length < 400 || bars.at(-1)!.time + 120 * period <= Date.now()/1000)) {
+    try {
+      const fresh = await feed.history(symbol, period, { count: limit + 2 })
+      await upsert(symbol, period, fresh)
+      await mark(symbol, period, null)
+      bars = await series('deriv', symbol, period, limit)
+    } catch (e) {
+      await mark(symbol, period, (e as Error).message)
+      if (bars.length < 400) throw e
+    }
+  }
+  return bars
+}
+
+// Open OHLC belongs to the chart only. Backtests and training read the closed rows from PostgreSQL.
+export async function chartWindow(symbol: string, period: number, update: boolean) {
+  const limit = update ? 5 : 5000
+  const stored = await series('deriv', symbol, period, limit)
+  const previous = stored.at(-1)?.time ?? 0
+  try {
+    const missing = Math.floor((Date.now()/1000 - previous)/(period*60))
+    const count = update ? 8 : stored.length < 400 ? 5000 : Math.min(5000,Math.max(8,missing+2))
+    const { closed, current } = await feed.chart(symbol, period, count)
+    if (!current && !closed.length && !stored.length) throw new DerivError('Deriv no tiene velas para este intervalo.')
+    if (closed.length && (closed.at(-1)!.time > previous || !update)) {
+      await upsert(symbol, period, closed)
+      await mark(symbol, period, null)
+      return { candles: await series('deriv', symbol, period, limit), current }
+    }
+    return { candles: stored, current }
+  } catch (e) {
+    if (!stored.length) throw e
+    return { candles: stored, current: null, warning: 'Sin cotización en vivo. Se muestra el historial guardado.' }
+  }
 }

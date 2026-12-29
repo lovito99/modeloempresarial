@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { computed, ref } from 'vue'
 import { Timer, Check, X, Send } from 'lucide-vue-next'
@@ -34,7 +35,7 @@ async function applyToBot() {
 }
 // The bot discards signals older than 15 s: the same window applies here.
 const WINDOW = 15
-const scan = useRemote<ScanRow[]>(() => 'scan', [() => props.minute])
+const scan = useRemote<ScanRow[]>(() => pathFor(props.state, 'scan'), [() => props.minute])
 const step = computed(() => props.market.period * 60)
 const elapsed = computed(() => props.time % step.value)
 const row = computed(() =>
@@ -49,13 +50,14 @@ const checks = computed(() => {
   return [
     {
       label: 'Señal de IA con dirección',
-      ok: sign !== 0,
-      detail: sign ? `${direction(a.side)} · ${a.confidence.toFixed(1)}%` : `Espera · umbral ${Math.round(s.threshold * 100)}%`,
+      ok: sign !== 0 && !a.stale && (!a.last || props.time < a.last + 2*step.value),
+      detail: a.stale ? 'Cierre desactualizado' : sign ? `${direction(a.side)} · ${a.confidence.toFixed(1)}%` : `Espera · umbral ${Math.round(s.threshold * 100)}%`,
     },
-    { label: 'Precisión de validación ≥ 30%', ok: a.accuracy >= 30, detail: a.accuracy + '%' },
+    { label: a.baseline != null ? 'Supera la clase mayoritaria' : 'Precisión de validación ≥ 30%',
+      ok: a.baseline != null ? a.accuracy > a.baseline : a.accuracy >= 30, detail: a.accuracy + '%' },
     {
       label: 'Tendencia del escáner a favor',
-      ok: !!row.value && sign !== 0 && Math.sign(row.value.score) === sign,
+      ok: !!row.value && (!a.last || a.last === row.value.time) && sign !== 0 && Math.sign(row.value.score) === sign,
       detail: row.value ? `${row.value.label} (${row.value.score})` : 'Sin datos',
     },
     {
@@ -96,14 +98,15 @@ const setup = computed(() => checks.value.slice(0, 5).every((c) => c.ok))
       <p :class="ready ? 'positive' : ''">
         {{
           ready
-            ? 'Todas las condiciones se cumplen: ventana de entrada abierta.'
+            ? 'Se cumplen las condiciones de la ventana de entrada.'
             : setup
-              ? 'Configuración válida. Entra en los primeros segundos de la próxima vela.'
-              : 'Espera: no se cumplen todas las condiciones.'
+              ? 'La ventana de evaluación se abre con el próximo cierre.'
+              : 'Faltan condiciones para la entrada.'
         }}
       </p>
       <button class="primary" :disabled="!setup" @click="emit('skill', 7)"><Send :size="16" />Ir al Order Executor</button>
     </template>
+    <template v-if="state.account==='local'">
     <h3>Aplicar al bot</h3>
     <p>
       Además de la señal y los límites, el bot puede exigir estas comprobaciones antes de cada entrada.
@@ -115,6 +118,7 @@ const setup = computed(() => checks.value.slice(0, 5).every((c) => c.ok))
       <button class="secondary" :disabled="saving" @click="applyToBot">Guardar filtros del bot</button>
       <small v-if="saved" class="hint" role="status">{{ saved }}</small>
     </div>
+    </template>
   </section>
 </template>
 <style scoped>

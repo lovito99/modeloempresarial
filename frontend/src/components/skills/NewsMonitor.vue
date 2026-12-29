@@ -7,7 +7,8 @@ import { useRemote } from './remote'
 type Item = { title: string; source: string; link: string; published: number; tone: number }
 type Feed = { source: string; items: Item[]; summary: { up: number; down: number; neutral: number } }
 const props = defineProps<{ symbol: string }>()
-const symbol = ref(props.symbol),
+const pair = props.symbol.replace(/^frx([A-Z]{3})([A-Z]{3})$/, '$1/$2')
+const symbol = ref(symbols.includes(pair) ? pair : symbols[0]),
   language = ref('es')
 const { data, error, busy, load } = useRemote<Feed>(
   () => 'news?' + new URLSearchParams({ symbol: symbol.value, language: language.value }),
@@ -30,6 +31,7 @@ const safe = (url: string) => (/^https?:\/\//.test(url) ? url : undefined)
       Titulares reales de los últimos 7 días desde Google Noticias. El tono se estima con palabras
       clave (sube, cae, se fortalece…) respecto al par elegido; es orientativo.
     </p>
+    <p v-if="!symbols.includes(pair)" class="hint">Esta fuente solo cubre los pares del selector. Elige qué noticias consultar.</p>
     <div class="fields">
       <label
         >Par<select v-model="symbol">

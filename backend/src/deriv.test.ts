@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {
   Deriv,
   DerivError,
+  OrderInputError,
+  allowedMinutes,
   authorizeUrl,
   chooseDemo,
   derivConfig,
@@ -69,7 +71,11 @@ function fakeDeriv(otpUrl = 'wss://api.derivws.com/trading/v1/options/ws/demo?ot
     send(raw: string) {
       const m = JSON.parse(raw)
       sent.push(m)
-      const reply = m.proposal
+      const reply = m.contracts_for
+        ? { contracts_for: { available: ['CALL', 'PUT'].map(contract_type => ({
+            contract_type, expiry_type: 'intraday', min_contract_duration: '15m', max_contract_duration: '1d',
+          })) } }
+        : m.proposal
         ? { proposal: { id: 'p'.repeat(32), ask_price: 10, payout: 19.5, spot: 1.1 } }
         : m.buy
           ? {
@@ -110,9 +116,11 @@ test('rest calls send the bearer token and app id', async () => {
 
 test('buy asks a Rise/Fall proposal and pays at most its ask price', async () => {
   const { d, sent } = fakeDeriv()
-  const r = await d.buy({ symbol: 'frxEURUSD', side: 'SELL', stake: 10, minutes: 5 })
+  const r = await d.buy({ symbol: 'frxEURUSD', side: 'SELL', stake: 10, minutes: 15 })
   assert.equal(r.contract_id, 77)
-  const [proposal, buy] = sent
+  const [contracts, proposal, buy] = sent
+  assert.equal(contracts.contracts_for, 'frxEURUSD')
+  assert.equal(proposal.duration, 15)
   assert.equal(proposal.contract_type, 'PUT')
   assert.equal(proposal.underlying_symbol, 'frxEURUSD')
   assert.equal(proposal.duration_unit, 'm')
@@ -214,4 +222,52 @@ test('only aligned, closed candles are stored', async () => {
   ]
   const out = closedCandles(raw, 5, 1002 * 300 + 100)
   assert.deepEqual(out.map((c) => c.time), [1001 * 300])
+})
+
+test('Deriv drops invalid prices and normalizes duplicate or unordered timestamps', async () => {
+  const { closedCandles } = await import('../../broker-adapters/deriv/index.js')
+  const bar = { epoch: 120, open: 1, low: 1, high: 2, close: 1 }
+  const result = closedCandles([
+    bar, { ...bar, epoch: 60 }, { ...bar, close: 2 },
+    { ...bar, epoch: 180, low: 0 }, { ...bar, epoch: 240, close: 3 },
+    { ...bar, epoch: 300, open: NaN }, { ...bar, epoch: 360 },
+  ], 1, 375)
+  assert.deepEqual(result.map(c => [c.time, c.close]), [[60, 1], [120, 2]])
+})
+
+test('duration options respect units, direction, gaps and the one-hour cap', () => {
+  const base = { expiry_type: 'intraday', contract_type: 'CALL', min_contract_duration: '15s', max_contract_duration: '2m' }
+  const options = allowedMinutes([
+    base, base,
+    { ...base, min_contract_duration: '59m', max_contract_duration: '1d' },
+    { ...base, contract_type: 'PUT', min_contract_duration: '61s', max_contract_duration: '179s' },
+    { ...base, expiry_type: 'tick', min_contract_duration: '1t', max_contract_duration: '10t' },
+    { ...base, contract_type: 'HIGHER', max_contract_duration: '1h' },
+  ])
+  assert.deepEqual(options, { BUY: [1, 2, 59, 60], SELL: [2] })
+})
+
+test('invalid forex duration stops before requesting a proposal or buying', async () => {
+  const { d, sent } = fakeDeriv()
+  try {
+    await assert.rejects(d.buy({ symbol: 'frxEURUSD', side: 'BUY', stake: 1, minutes: 5 }),
+      (e) => e instanceof OrderInputError && e.message.includes('15 min'))
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].contracts_for, 'frxEURUSD')
+  } finally {
+    d.close()
+  }
+})
+
+test('El gráfico muestra la vela actual sin mezclarla con los cierres de entrenamiento', async () => {
+  const { candleWindow, DERIV_PERIODS } = await import('../../broker-adapters/deriv/index.js')
+  for (const period of DERIV_PERIODS) {
+    const step = period * 60
+    const candle = { epoch: step, open: 1, close: 2, high: 3, low: 1 }
+    const rows = [candle, { ...candle, epoch: 2*step }, { ...candle, epoch: 3*step }]
+    const { closed, current } = candleWindow(rows, period, 2*step+1)
+    assert.deepEqual(closed.map(c=>c.time),[step])
+    assert.equal(current?.time,2*step)
+    assert.equal(candleWindow(rows.slice(0,2),period,3*step).current,null)
+  }
 })

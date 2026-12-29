@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import { pathFor } from '../../data'
 defineOptions({ inheritAttrs: false })
 import { ref, computed } from 'vue'
 import { ScanSearch, RefreshCw } from 'lucide-vue-next'
-import { periods, price, timeLabel, type Market, type ScanRow } from '../../data'
+import { periodsFor, price, timeLabel, type State, type Market, type ScanRow } from '../../data'
 import { useRemote } from './remote'
-const props = defineProps<{ minute: number }>()
+const props = defineProps<{ minute: number; state: State }>()
 const emit = defineEmits<{ open: [Market] }>()
 const period = ref<number | ''>('')
-const { data, error, busy, load } = useRemote<ScanRow[]>(() => 'scan', [() => props.minute])
+const { data, error, busy, load } = useRemote<ScanRow[]>(() => pathFor(props.state, 'scan'), [() => props.minute])
 const rows = computed(() =>
   (data.value ?? [])
     .filter((r) => period.value === '' || r.period === period.value)
@@ -22,14 +23,14 @@ const tone = (score: number) => (score >= 20 ? 'positive' : score <= -20 ? 'nega
       <button class="icon" aria-label="Actualizar" :disabled="busy" @click="load"><RefreshCw :size="18" /></button>
     </div>
     <p>
-      Revisa los 4 pares en los 5 intervalos y ordena por fuerza de la señal técnica. La puntuación
+      Revisa los activos e intervalos disponibles y ordena por fuerza de la señal técnica. La puntuación
       combina medias móviles y MACD (60%) con el RSI (40%). Pulsa una fila para abrirla en la terminal.
     </p>
     <div class="fields">
       <label
         >Intervalo<select v-model="period">
           <option value="">Todos</option>
-          <option v-for="p in periods" :key="p" :value="p">{{ timeLabel(p) }}</option>
+          <option v-for="p in periodsFor(state)" :key="p" :value="p">{{ timeLabel(p) }}</option>
         </select></label
       >
     </div>
@@ -60,6 +61,7 @@ const tone = (score: number) => (score >= 20 ? 'positive' : score <= -20 ? 'nega
           >
             <td>
               <b>{{ r.symbol }}</b> · {{ timeLabel(r.period) }}
+              <small v-if="state.account==='deriv' && r.time+120*r.period <= minute*60"> · Histórico</small>
             </td>
             <td class="num">{{ price(r.price) }}</td>
             <td class="num" :class="r.change >= 0 ? 'positive' : 'negative'">
@@ -83,6 +85,6 @@ const tone = (score: number) => (score >= 20 ? 'positive' : score <= -20 ? 'nega
         </tbody>
       </table>
     </div>
-    <p class="hint">Precios sintéticos del simulador. La puntuación no es una probabilidad.</p>
+    <p class="hint">{{ state.account === 'deriv' ? 'Últimos cierres de Deriv guardados en PostgreSQL.' : 'Precios sintéticos del simulador.' }} La puntuación no es una probabilidad.</p>
   </section>
 </template>

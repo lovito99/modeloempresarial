@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { dateTime, zoneLabel } from '../time'
 import { ref, computed } from 'vue'
 import { ArrowRight, ArrowUpRight, ArrowDownRight, Download, History } from 'lucide-vue-next'
-import { type Trade, money, price, clock, day, timeLabel, symbols, color, direction, sources } from '../data'
+import { type State, type Trade, money, price, clock, day, timeLabel, symbolsFor, color, direction, sources } from '../data'
 import Flags from './Flags.vue'
-const props = defineProps<{ trades: Trade[]; all?: boolean }>()
+const props = defineProps<{ state: State; trades: Trade[]; all?: boolean }>()
 defineEmits(['more'])
 const filter = ref(''),
   source = ref(''),
@@ -19,7 +20,7 @@ function download() {
   const lines = filtered.value.map((t) =>
     [
       t.id,
-      new Date(t.started * 1000).toISOString(),
+      dateTime(t.started),
       t.symbol,
       t.period,
       t.side,
@@ -31,13 +32,13 @@ function download() {
   )
   const url = URL.createObjectURL(
     new Blob(
-      [['ID,Fecha UTC,Activo,Minutos,Señal,Entrada,Importe,Resultado,Origen', ...lines].join('\n')],
+      [['ID,Fecha ' + zoneLabel.value + ',Activo,Minutos,Señal,Entrada,Importe,Resultado,Origen', ...lines].join('\n')],
       { type: 'text/csv' },
     ),
   )
   const a = document.createElement('a')
   a.href = url
-  a.download = 'operaciones-simulador-local.csv'
+  a.download = 'operaciones-' + props.state.account + '.csv'
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -56,9 +57,9 @@ function download() {
       <div class="filters" v-else>
         <select v-model="filter" aria-label="Filtrar activo">
           <option value="">Todos los activos</option>
-          <option v-for="s in symbols" :key="s">{{ s }}</option>
+          <option v-for="s in symbolsFor(state)" :key="s">{{ s }}</option>
         </select>
-        <select v-model="source" aria-label="Filtrar origen">
+        <select v-if="state.account==='local'" v-model="source"  aria-label="Filtrar origen">
           <option value="">Todo origen</option>
           <option value="sample">Ejemplo</option>
           <option value="bot">Bot</option>
@@ -73,7 +74,7 @@ function download() {
           <tr>
             <th>Activo</th>
             <th>Dirección</th>
-            <th>Hora (UTC)</th>
+            <th>Hora ({{ zoneLabel }})</th>
             <th>Duración</th>
             <th>Entrada</th>
             <th>Importe</th>
@@ -85,7 +86,7 @@ function download() {
         <tbody>
           <tr v-for="t in filtered.slice(0, all ? count : 5)" :key="t.id">
             <td>
-              <div class="asset"><Flags :pair="t.symbol" />{{ t.symbol }}</div>
+              <div class="asset"><Flags v-if="state.account==='local'" :pair="t.symbol" />{{ t.symbol }}</div>
             </td>
             <td>
               <span class="side" :class="color(t.side)"
@@ -96,7 +97,7 @@ function download() {
             </td>
             <td>{{ all ? day(t.started) + ' · ' : '' }}{{ clock(t.started) }}</td>
             <td>{{ timeLabel(t.period) }}</td>
-            <td>{{ price(t.entry) }}</td>
+            <td>{{ t.entry == null ? '—' : price(t.entry) }}</td>
             <td>{{ money(t.stake) }}</td>
             <td :class="t.profit === null ? '' : t.profit > 0 ? 'positive' : 'negative'">
               {{ t.profit === null ? '—' : money(t.profit, true) }}

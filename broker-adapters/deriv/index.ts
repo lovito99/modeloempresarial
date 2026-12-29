@@ -53,6 +53,34 @@ export type Receipt = {
 
 /** A Deriv error whose message is safe to show to the user. */
 export class DerivError extends Error {}
+export class OrderInputError extends DerivError {}
+
+type ContractSpec = {
+  contract_type: string
+  expiry_type: string
+  min_contract_duration: string
+  max_contract_duration: string
+}
+
+function durationSeconds(value: string) {
+  const match = /^(\d+)(s|m|h|d)$/.exec(value)
+  if (!match) return NaN
+  const units: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 }
+  return Number(match[1]) * units[match[2]]
+}
+
+/** Intersect Deriv's time-based contracts with Angelo's whole-minute range. */
+export function allowedMinutes(contracts: ContractSpec[]) {
+  const options = { BUY: new Set<number>(), SELL: new Set<number>() }
+  for (const c of contracts) {
+    if (c.expiry_type !== 'intraday' || !['CALL', 'PUT'].includes(c.contract_type)) continue
+    const min = Math.max(1, Math.ceil(durationSeconds(c.min_contract_duration) / 60))
+    const max = Math.min(60, Math.floor(durationSeconds(c.max_contract_duration) / 60))
+    const side = c.contract_type === 'CALL' ? 'BUY' : 'SELL'
+    for (let m = min; m <= max; m++) options[side].add(m)
+  }
+  return { BUY: [...options.BUY].sort((a, b) => a - b), SELL: [...options.SELL].sort((a, b) => a - b) }
+}
 
 /** Reads the configuration from the environment. Null when DERIV_APP_ID is missing. */
 export function derivConfig(env: Record<string, string | undefined> = process.env): DerivConfig | null {
@@ -142,6 +170,7 @@ export async function exchangeCode(c: DerivConfig, code: string, verifier: strin
 }
 
 /** Minutes of this project mapped to Deriv candle widths in seconds. */
+export const DERIV_PERIODS: readonly number[] = [1, 2, 3, 5, 10, 15, 30, 60, 120, 240, 480, 1440]
 export const granularity = (period: number) => period * 60
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -239,14 +268,28 @@ export type Instrument = {
 }
 
 /**
- * Keeps only complete candles: aligned to the interval and already closed.
+ * Separates complete candles from the current, still changing quote.
  * Deriv returns the candle in progress last and may return a partial first candle.
  */
-export function closedCandles(raw: RawCandle[], period: number, now = Math.floor(Date.now() / 1000)): Candle[] {
+export function candleWindow(raw: RawCandle[], period: number, now = Math.floor(Date.now() / 1000)) {
   const g = granularity(period)
-  return raw
-    .filter((c) => c.epoch % g === 0 && c.epoch + g <= now)
-    .map((c) => ({ time: c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close }))
+  const result = new Map<number, Candle>()
+  for (const c of raw) {
+    const time = Number(c.epoch)
+    if (!Number.isSafeInteger(time) || time <= 0 || time % g || time > now) continue
+    const open = +c.open, high = +c.high, low = +c.low, close = +c.close
+    if (![open, high, low, close].every((n) => Number.isFinite(n) && n > 0)) continue
+    if (low > Math.min(open, close) || high < Math.max(open, close)) continue
+    result.set(time, { time, open, high, low, close })
+  }
+  const currentTime = Math.floor(now / g) * g
+  const current = result.get(currentTime) ?? null
+  result.delete(currentTime)
+  return { closed: [...result.values()].sort((a, b) => a.time - b.time), current }
+}
+
+export function closedCandles(raw: RawCandle[], period: number, now = Math.floor(Date.now() / 1000)): Candle[] {
+  return candleWindow(raw, period, now).closed
 }
 
 /** Public market data: no account, no token. Used to collect real candles. */
@@ -257,6 +300,14 @@ export class DerivFeed {
   }
   async symbols() {
     return (await this.rpc.send<{ active_symbols: Instrument[] }>({ active_symbols: 'brief' })).active_symbols
+  }
+  async chart(symbol: string, period: number, count: number) {
+    // Do not promote an unfinished quote if the request crosses a candle boundary.
+    const requestedAt = Math.floor(Date.now()/1000)
+    const response = await this.rpc.send<{ candles?: RawCandle[] }>({
+      ticks_history: symbol, style: 'candles', granularity: granularity(period), end: 'latest', count,
+    })
+    return candleWindow(response.candles ?? [], period, requestedAt)
   }
   /** One page of history ending at `end` (epoch) or now. The server caps the page size. */
   async history(symbol: string, period: number, o: { end?: number; start?: number; count?: number } = {}) {
@@ -386,19 +437,23 @@ export class Deriv {
       count,
       adjust_start_time: 1,
     })
-    return (r.candles ?? []).map((c) => ({
-      time: c.epoch,
-      open: +c.open,
-      high: +c.high,
-      low: +c.low,
-      close: +c.close,
-    }))
+    return closedCandles(r.candles ?? [], period)
+  }
+
+  async durations(symbol: string) {
+    const result = await this.send<{ contracts_for: { available: ContractSpec[] } }>({ contracts_for: symbol })
+    return allowedMinutes(result.contracts_for.available)
   }
 
   /** Rise/Fall: asks for a price, then buys at most at that price. */
   async buy(o: { symbol: string; side: 'BUY' | 'SELL'; stake: number; minutes: number }) {
     if (!(o.stake > 0 && o.stake <= this.config.maxStake))
-      throw new DerivError(`El importe máximo por orden es ${this.config.maxStake} (DERIV_MAX_STAKE)`)
+      throw new OrderInputError(`El importe máximo por orden es ${this.config.maxStake} (DERIV_MAX_STAKE)`)
+    const minutes = (await this.durations(o.symbol))[o.side]
+    if (!minutes.length)
+      throw new OrderInputError('Deriv no ofrece este contrato de 1 a 60 minutos para el activo seleccionado.')
+    if (!minutes.includes(o.minutes))
+      throw new OrderInputError(`Deriv no ofrece ${o.minutes} min para ${o.symbol}. La duración mínima es ${minutes[0]} min. Revisa las opciones disponibles.`)
     const p = await this.send<{ proposal: { id: string; ask_price: number; payout: number; spot: number } }>({
       proposal: 1,
       contract_type: o.side === 'BUY' ? 'CALL' : 'PUT',
