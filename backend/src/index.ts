@@ -70,12 +70,13 @@ import {
   trainInput,
 } from './marketdata.js'
 
-import { chart, simulate, simulationInput, simulations, simulationDetail } from './derivSimulation.js'
+import { chart, simulate, simulationInput, simulations, simulationDetail, replayInput, replaySimulation } from './derivSimulation.js'
 
 import { migrateLearning, profile } from './derivLearning.js'
 import { registerWorkspace, startLearning, verifyLimits } from './derivWorkspace.js'
 
 const app = express()
+app.use('/api/deriv/simulations/replay', express.json({ limit: '192kb' }))
 app.use(express.json({ limit: '16kb' }))
 app.use((req, res, next) => {
   if (
@@ -361,9 +362,12 @@ app.post('/api/deriv/simulations', async (req, res) => {
   broadcast()
   res.status(201).json(saved)
 })
+app.post('/api/deriv/simulations/replay', async (req, res) => {
+  res.json(await replaySimulation(replayInput.parse(req.body)))
+})
 app.get('/api/deriv/simulations', async (req, res) => {
-  const { symbol, period } = derivCandles.parse(req.query)
-  res.json(await simulations(symbol, period))
+  const filter = Object.keys(req.query).length ? derivCandles.parse(req.query) : undefined
+  res.json(await simulations(filter))
 })
 app.get('/api/deriv/simulations/:id', async (req, res) => {
   const result = await simulationDetail(z.coerce.number().int().positive().parse(req.params.id))

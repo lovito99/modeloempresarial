@@ -142,6 +142,12 @@ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS deriv_simulations_history ON deriv_simulations(account_id, symbol, period, id DESC);
+ALTER TABLE deriv_simulations ADD COLUMN IF NOT EXISTS scenario int;
+ALTER TABLE deriv_simulations ADD COLUMN IF NOT EXISTS test_ts int;
+ALTER TABLE deriv_simulations ADD COLUMN IF NOT EXISTS change_pct double precision;
+CREATE UNIQUE INDEX IF NOT EXISTS deriv_simulations_replay
+  ON deriv_simulations(account_id, symbol, period, symbols, stake, payout, first_ts, last_ts, scenario)
+  WHERE scenario IS NOT NULL;
 CREATE TABLE IF NOT EXISTS broker_trades (
   id serial PRIMARY KEY,
   broker text NOT NULL DEFAULT 'deriv',
