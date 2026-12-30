@@ -1,0 +1,24 @@
+{
+  "simulation_id": 2,
+  "model": "ARIMA",
+  "stake_usd": 1,
+  "payout_ratio": 0.8,
+  "directions": {
+    "subida": {
+      "n": 100,
+      "wins": 47,
+      "losses": 53,
+      "hit_rate_pct": 47.0,
+      "net_usd": -15.4,
+      "breakeven_payout_ratio": 1.1277
+    },
+    "bajada": {
+      "n": 100,
+      "wins": 45,
+      "losses": 55,
+      "hit_rate_pct": 45.0,
+      "net_usd": -19.0,
+      "breakeven_payout_ratio": 1.2222
+    }
+  }
+}

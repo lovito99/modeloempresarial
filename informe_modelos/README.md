@@ -1,9 +1,10 @@
 # Informe de modelos
 
-El informe está en `informe.tex`. Los gráficos se generan desde los CSV del estudio en `ml-engine/research/spy_results` con `graficos.py`. Requiere Python con pandas, NumPy y Matplotlib. Desde esta carpeta, regenera los gráficos y compila el PDF con una distribución LaTeX que incluya `babel`, `booktabs`, `tabularx`, `longtable`, `amsmath`, `siunitx`, `hyperref`, `xurl`, `tikz` y `tocloft`:
+El informe está en `informe.tex`. Los gráficos de SPY se generan desde `ml-engine/research/spy_results` con `graficos.py`. La figura y los resultados de Deriv se extrajeron desde PostgreSQL con `generar_resultados_deriv.py`; para repetir esa extracción, levanta primero los servicios de Docker y asegúrate de que la simulación 2 siga en la base. Requiere Python con pandas, NumPy y Matplotlib para los gráficos de SPY. Desde esta carpeta, compila el PDF con una distribución LaTeX que incluya `babel`, `booktabs`, `tabularx`, `longtable`, `amsmath`, `siunitx`, `hyperref`, `xurl`, `tikz` y `tocloft`:
 
 ```sh
 python graficos.py
+python generar_resultados_deriv.py
 pdflatex informe.tex
 pdflatex informe.tex
 ```
@@ -21,7 +22,7 @@ pdflatex informe.tex
 
 Si cambian rutas, tablas o pantallas del proyecto, actualiza las secciones 2 a 6.
 
-El PDF incluye gráficos de observado frente a pronosticado, dispersión, distribución de errores y pronóstico con banda. El segundo cuadro muestra las cinco últimas filas del backtest y compara rendimientos reales y pronosticados. Las métricas guardadas son del estudio econométrico de SPY, no de XGBoost, LightGBM o Random Forest.
+El PDF incluye gráficos de observado frente a pronosticado, dispersión, distribución de errores y pronóstico con banda para SPY, además de una evaluación direccional de ARIMA en una simulación de Deriv DEMO. El segundo cuadro muestra las cinco últimas filas del backtest de SPY. Las métricas de SPY corresponden al estudio econométrico y no a XGBoost, LightGBM o Random Forest.
 
 ## Logos de la carátula
 

@@ -71,7 +71,7 @@
 \end{titlepage}
 
 \begin{abstract}
-Este informe documenta el proyecto \textit{Angelo}, una terminal local de simulación de trading con modelos de aprendizaje automático y econometría, y resume la evidencia cuantitativa guardada para el ETF SPY. Primero se describe la arquitectura (cuatro servicios en Docker), las fuentes de datos (precios sintéticos y tres fuentes públicas reales), la base de datos PostgreSQL tabla por tabla y cada zona de la interfaz, indicando qué muestra, de dónde obtiene sus datos, qué guarda y en qué lugar. Después se explican los modelos de clasificación (XGBoost, LightGBM y Random Forest) y los econométricos (AR, MA, ARMA, ARIMA y GARCH). Por último, se compara el pronóstico ARMA(3,3) con el mercado real de SPY en una validación walk-forward de 126 sesiones. Los clasificadores se entrenan con precios sintéticos, por lo que las métricas de SPY corresponden solo al modelo econométrico.
+Este informe documenta el proyecto \textit{Angelo}, una terminal local de simulación de trading con modelos de aprendizaje automático y econometría, y resume dos evaluaciones: el pronóstico del ETF SPY y una simulación direccional con ARIMA sobre EUR/USD de un minuto en Deriv DEMO. Primero se describe la arquitectura (cuatro servicios en Docker), las fuentes de datos, la base de datos PostgreSQL y las zonas de la interfaz. Después se explican los modelos de clasificación (XGBoost, LightGBM y Random Forest) y los econométricos (AR, MA, ARMA, ARIMA y GARCH). Para SPY se compara ARMA(3,3) con el mercado real en una validación walk-forward de 126 sesiones; para Deriv se resumen 100 señales de subida y 100 de bajada con un pago fijo hipotético. Los clasificadores se entrenan con precios sintéticos, por lo que las métricas de SPY corresponden solo al modelo econométrico.
 \end{abstract}
 
 
@@ -80,8 +80,9 @@ El proyecto tiene dos partes que conviene no confundir:
 \begin{enumerate}
   \item \textbf{La plataforma Angelo} (carpetas \cod{frontend}, \cod{backend}, \cod{ml-engine}, \cod{database}, \cod{risk-engine}, \cod{execution-engine}, \cod{broker-adapters}). Es un simulador local para una sola cuenta con saldo inicial de USD 10\,000. Usa precios \textbf{sintéticos} de cuatro pares de divisas (EUR/USD, GBP/USD, USD/JPY y AUD/USD) en cinco intervalos (1, 5, 15, 30 y 60 minutos). No se conecta con IQ Option, no recibe credenciales y no ejecuta órdenes reales.
   \item \textbf{El estudio de investigación de SPY} (carpeta \cod{ml-engine/research}). Descarga cierres diarios reales de Yahoo Finance y aplica el mismo paquete \cod{econometrics} que usa la pestaña Econometría. Sus resultados se guardan en archivos CSV y JSON, no en la base de datos.
+  \item \textbf{La simulación de Deriv DEMO}: una simulación guardada en PostgreSQL de EUR/USD a un minuto, evaluada aquí según la dirección pronosticada por ARIMA y el rendimiento observado.
 \end{enumerate}
-El objetivo del informe es explicar qué hace cada parte del sistema, qué datos usa y dónde los guarda, y cuantificar la diferencia entre los rendimientos observados de SPY y los pronosticados. La última observación del estudio es del 22 de diciembre de 2026, con 1\,255 cierres diarios.
+El objetivo del informe es explicar qué hace cada parte del sistema, qué datos usa y dónde los guarda, cuantificar la diferencia entre los rendimientos observados y pronosticados de SPY y resumir la evaluación direccional guardada de Deriv DEMO. La última observación del estudio SPY es del 22 de diciembre de 2026, con 1\,255 cierres diarios.
 
 % ======================================================================
 \section{Arquitectura del sistema}
@@ -613,12 +614,38 @@ Fecha & Real (\%) & Previsto (\%) & Error (pp) & APE (\%) & Modelo \\
 
 El error de la tabla se calcula como rendimiento real menos rendimiento pronosticado, en puntos porcentuales (pp). El APE se calcula sobre el valor absoluto del rendimiento real. Sus valores altos muestran que, en estos cinco días, el pronóstico quedó cerca de cero mientras los movimientos observados fueron mayores. El APE puede ser inestable cuando el rendimiento real se acerca a cero; por ello se interpreta junto con MAE y RMSE. Estas son las cinco últimas fechas del backtest histórico, no los resultados futuros de la próxima semana.
 
+\section{Evaluación direccional en Deriv DEMO}\label{sec:deriv-direccional}
+Además del estudio diario de SPY, se examinó una simulación de la serie EUR/USD de un minuto en Deriv DEMO. Esta evaluación usa la simulación guardada con identificador 2 y las predicciones de ARIMA. Para evitar mezclar señales con resultados distintos, se tomaron las primeras 100 observaciones con pronóstico positivo y las primeras 100 con pronóstico negativo, en orden cronológico dentro de cada dirección. El periodo incluido va del 30/12/2026 11:04 al 14:47 UTC. La dirección prevista se compara con el signo del rendimiento observado; un rendimiento observado igual a cero se cuenta como desacierto.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{figuras/deriv_direcciones.png}
+\caption{Acierto direccional y P\&L acumulado hipotético para 100 señales por dirección. Se supone USD 1 por señal, pago de USD 0,80 por acierto y pérdida de USD 1 por desacierto.}
+\label{fig:deriv-direcciones}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{Resultados direccionales de ARIMA en la simulación guardada}
+\begin{tabular}{lrrrr}
+\toprule
+Dirección & Señales & Aciertos & Tasa de acierto & P\&L hipotético (USD) \\
+\midrule
+Subida (CALL/BUY) & 100 & 47 & 47\% & $-15{,}40$ \\
+Bajada (PUT/SELL) & 100 & 45 & 45\% & $-19{,}00$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Con un pago de 0,80 por cada unidad arriesgada, el equilibrio requiere acertar $1/(1+0{,}8)=55{,}56\%$ antes de costos. Las dos tasas observadas quedan por debajo de ese umbral. El P\&L de la figura es una traducción ilustrativa de acierto direccional a pago fijo; no representa contratos ejecutados ni incorpora cotizaciones de entrada y salida, duración, spread, deslizamiento o comisiones. Por tanto, sirve para describir esta muestra y no demuestra rentabilidad futura.
+
 \section{Limitaciones y conclusión}
 \begin{itemize}
   \item \textbf{Plataforma}: los precios son sintéticos, el historial inicial es ilustrativo y el retorno de 80\% es fijo, sin comisiones ni deslizamiento. Las confianzas de los clasificadores no están calibradas contra mercados reales. No hay autenticación ni separación de usuarios: todas las pestañas comparten la misma cuenta.
   \item \textbf{Persistencia}: la base de datos guarda configuración, operaciones, alertas, velas mostradas y auditoría. Los modelos, estudios, backtests y datos externos solo existen en memoria y se recalculan.
   \item \textbf{Fuentes reales}: News Monitor, Earnings Analyst y Pelosi Tracker no alimentan al bot ni a los modelos; dependen de la disponibilidad de cada proveedor y, si fallan, muestran el error sin inventar datos.
   \item \textbf{Estudio SPY}: el ARMA(3,3) superó modestamente la referencia direccional en el bloque evaluado, con un error medio diario cercano a 0,75\%. Falta comparar XGBoost, LightGBM y Random Forest con las mismas observaciones reales; sus métricas en el simulador no sustituyen esa prueba. La banda de pronóstico es aproximada y el estudio no incorpora noticias, costos ni spreads.
+  \item \textbf{Deriv DEMO}: en 100 señales por dirección, ARIMA acertó 47\% en subida y 45\% en bajada. Bajo el pago hipotético de 0,80, ambos grupos pierden en la muestra. El corte usa una sola simulación y no modela las condiciones completas de un contrato; no permite inferir desempeño en vivo.
 \end{itemize}
 En conjunto, el proyecto integra en una sola terminal la simulación de operaciones con control de riesgo, la clasificación con aprendizaje automático, la econometría de series temporales y la consulta de fuentes públicas, dejando trazabilidad de cada acción en la tabla \cod{audit}. Los resultados son descriptivos y no constituyen una recomendación de inversión.
 
@@ -630,6 +657,7 @@ En conjunto, el proyecto integra en una sola terminal la simulación de operacio
   \item \cod{ml-engine/app.py} y subcarpetas: generador sintético, variables, etiquetas, modelos, escáner y fuentes externas.
   \item \cod{frontend/src/App.vue}, \cod{data.ts} y \cod{components/}: pantallas y llamadas a la API.
   \item \cod{ml-engine/research/spy_results/}: diagnósticos, predicciones walk-forward y pronóstico de SPY.
+  \item \cod{informe_modelos/generar_resultados_deriv.py}, \cod{simulaciones_direccionales_deriv.csv} y \cod{resultados_deriv.json}: extracción y resumen reproducible del corte direccional de Deriv.
   \item \cod{README.md}: instalación y uso.
 \end{itemize}
 
