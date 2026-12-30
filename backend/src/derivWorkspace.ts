@@ -15,7 +15,8 @@ async function portfolio(accountId?: string) {
     ${periodProfits},
     count(*) FILTER(WHERE status='open')::int AS open,
     COALESCE(sum(buy_price) FILTER(WHERE status='open'),0) reserved
-    FROM broker_trades WHERE account_id=$2`,
+    FROM (SELECT profit,buy_price,status,coalesce(closed_at,expiry) AS expiry
+          FROM broker_trades WHERE account_id=$2) AS contracts`,
     [timeZone, accountId],
   )
   return rows[0]
@@ -116,7 +117,7 @@ export function registerWorkspace(app: Express, broadcast: () => void) {
     const accountId = deriv?.authenticated ? deriv.account?.account_id : undefined
     const trades = await db.query(
       `SELECT profit,buy_price stake,started FROM broker_trades
-      WHERE account_id=$1 AND profit IS NOT NULL ORDER BY expiry,id`,
+      WHERE account_id=$1 AND profit IS NOT NULL ORDER BY coalesce(closed_at,expiry),id`,
       [accountId],
     )
     // Fixed-payout statistics do not apply to contracts quoted individually by Deriv.

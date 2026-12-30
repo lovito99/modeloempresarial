@@ -9,7 +9,7 @@ Angelo abre **Deriv DEMO** como cuenta principal. Las herramientas consultan pre
 | Archivo | Lo lee | Contenido |
 | --- | --- | --- |
 | `.env` (raíz) | Docker Compose | `PORT`, `POSTGRES_PASSWORD`, `FINNHUB_API_KEY` (motor de IA) |
-| `backend/.env` | Backend (Docker vía `env_file`, y `npm run dev`) | `TZ`, `DERIV_APP_ID`, `DERIV_REDIRECT_URI`, `DERIV_TOKEN`, límites y recolección de datos |
+| `backend/.env` | Backend (Docker vía `env_file`, `npm start` y `npm run dev`) | `TZ`, `DERIV_APP_ID`, `DERIV_REDIRECT_URI`, `DERIV_TOKEN`, límites y recolección de datos |
 | `frontend/.env` | Vite (`npm run dev`) | `BACKEND_URL` y `DEV_PORT`. Sin secretos: no se incluye en la imagen y no llega al navegador |
 
 Cada uno tiene su `.env.example`. Copia el ejemplo, quita `.example` y completa los valores. Git ignora los tres `.env`.
@@ -65,7 +65,8 @@ Flujo de conexión (`broker-adapters/deriv`): `GET /trading/v1/options/accounts`
 | `GET /api/deriv/chart?symbol=frxEURUSD&period=5` | Hasta 5.000 velas cerradas de PostgreSQL y la vela en formación por separado. Con `update=1` devuelve los últimos cinco cierres |
 | `GET /api/deriv/candles?symbol&period` | Guarda velas cerradas en PostgreSQL y devuelve las últimas 240 |
 | `POST /api/deriv/order` | Compra con confirmación: `{symbol, side, stake, minutes, confirm: true}` |
-| `GET /api/deriv/trades` | Últimos 100 contratos de la cuenta DEMO activa |
+| `GET /api/deriv/trades` | Hasta 100 contratos de la cuenta DEMO activa, con los abiertos primero y la oferta de cierre disponible |
+| `POST /api/deriv/sell` | Venta anticipada con `{contractId, minimum, confirm: true}`. El mínimo es el importe total que se acepta recibir |
 | `POST /api/deriv/simulations` | Ejecuta y guarda la comparación histórica de seis modelos |
 | `GET /api/deriv/simulations?symbol=frxEURUSD&period=1` | Últimas 30 simulaciones de la cuenta para esa serie |
 | `GET /api/deriv/simulations/:id` | Métricas y pronósticos por vela de una simulación de la cuenta |
@@ -97,11 +98,17 @@ El backend crea las tablas al iniciar y conserva los datos existentes. Abre [Der
 | `POST /api/deriv/risk`, `POST /api/deriv/budget` | Límites aplicados antes de una compra DEMO |
 | `POST /api/deriv/alerts`, `POST /api/deriv/alerts/delete` | Alertas de precio de un minuto |
 
+### Cerrar antes del vencimiento
+
+En **Contratos DEMO**, pulsa **Cerrar por** para revisar cuánto recibirías y la ganancia o pérdida estimada. Si pagaste $1 y la oferta es de $0.70, cerrar supone una pérdida estimada de $0.30. **Cancelar** conserva la posición. **Confirmar cierre** solicita la [venta anticipada a Deriv](https://developers.deriv.com/comparison/sell/) con la oferta mostrada como mínimo. Si la oferta baja, revisa el nuevo precio antes de confirmar otra vez. El resultado final se calcula con el importe que Deriv confirma.
+
+La tabla consulta los contratos cada tres segundos mientras hay posiciones abiertas. Si [Deriv no ofrece la venta](https://developers.deriv.com/es/comparison/proposal-open-contract/) o no hay una oferta positiva, el cierre queda deshabilitado. El vencimiento original se conserva y el saldo de resultados usa el momento del cierre efectivo.
+
 ### Simular y guardar en Deriv DEMO
 
 En [Deriv DEMO](http://localhost:5173/#deriv), elige el activo y el intervalo del gráfico. Los botones superiores cambian la duración de la vela entre 1, 2, 3, 5, 10, 15 y 30 minutos, 1, 2, 4 y 8 horas o 1 día. **Vista** cambia el rango visible sin alterar el intervalo ni la duración de una orden. **Todo** ajusta la vista al historial cargado. Puedes desplazar el gráfico, ampliar con la rueda o los botones, inspeccionar valores OHLC, alternar entre velas y línea y ocultar las medias EMA 9 y EMA 21.
 
-La hora de apertura se muestra en la zona del backend. Las velas mantienen la alineación temporal de Deriv. El gráfico visible consulta la API cada tres segundos y aparta la vela en formación de los cierres que guarda. Si hay menos de 400 velas cerradas, puedes explorar el gráfico sin señal de IA. Con la pantalla abierta, Angelo consulta el saldo y los contratos cada 10 segundos. Guarda un registro de saldo por minuto y cuenta, y actualiza las velas cerradas sin duplicarlas. Para mantener la recolección de un activo con la pantalla cerrada, actívalo en **Datos reales**.
+La hora de apertura se muestra en la zona del backend. Las velas mantienen la alineación temporal de Deriv. El gráfico visible consulta la API cada tres segundos y aparta la vela en formación de los cierres que guarda. Si hay menos de 400 velas cerradas, puedes explorar el gráfico sin señal de IA. Con la pantalla abierta, Angelo consulta el saldo cada 10 segundos y acelera la consulta de contratos cuando hay posiciones abiertas. Guarda un registro de saldo por minuto y cuenta, y actualiza las velas cerradas sin duplicarlas. Para mantener la recolección de un activo con la pantalla cerrada, actívalo en **Datos reales**.
 
 En **Simulación histórica**, indica el importe y el porcentaje de ganancia por acierto. Pulsa **Simular y guardar**. Puedes recuperar una prueba en **Historial guardado** y descargar los rendimientos observados y pronosticados en puntos básicos con **Pronósticos CSV**. Esta acción no invoca la compra de contratos. El formulario **Orden DEMO** sigue siendo independiente y requiere confirmación.
 
@@ -238,7 +245,11 @@ npm ci
 npm run dev
 ```
 
-Espera el mensaje de inicio y verifica [la API](http://localhost:3000/api/health). El comando levanta automáticamente PostgreSQL y FastAPI con Docker Compose en los puertos locales 18082 y 18081. El proyecto `quantia-dev` usa su propio simulador y su propio volumen para que no haya dos procesos ejecutando el mismo bot. Si ya tienes dependencias externas configuradas con las variables de PostgreSQL y `ML_URL`, usa `npm run dev:external`.
+Elige un solo comando para el backend. `npm run dev` recarga el servidor al editar los archivos. `npm start` compila TypeScript y ejecuta la versión compilada. Ambos usan el puerto 3000.
+
+Por defecto, ambos comandos levantan PostgreSQL en `127.0.0.1:18082` y FastAPI en `127.0.0.1:18081` con Docker Compose y esperan a que estén disponibles. El puerto 5432 es interno del contenedor de PostgreSQL. El proyecto `quantia-dev` usa su propio volumen. Verifica [la API](http://localhost:3000/api/health) después del arranque.
+
+Si defines `PGHOST` o `PGPORT`, el arranque local omite Docker Compose. En ese caso configura también las credenciales de PostgreSQL, `PGDATABASE` y `ML_URL`. Para ejecutar directamente el servidor en modo desarrollo con servicios externos puedes usar `npm run dev:external`.
 
 **Terminal 2 · Frontend**
 
@@ -248,7 +259,7 @@ npm ci
 npm run dev
 ```
 
-Para probar el registro de señales y las alertas, configura las variables de conexión de PostgreSQL del backend y ejecuta `npx tsx --test src/derivLearning.integration.ts` desde `backend`. La prueba usa tablas temporales y revierte la transacción.
+Para probar el registro de señales, las alertas y el cierre anticipado, configura las variables de conexión de PostgreSQL del backend y ejecuta `npx tsx --test src/*.integration.ts` desde `backend`. Las pruebas utilizan tablas temporales y la venta se simula sin contactar al bróker.
 
 Abre [el panel de desarrollo](http://localhost:5173). Vite reenvía la API y WebSocket al backend local del puerto 3000.
 

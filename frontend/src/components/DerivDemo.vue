@@ -5,6 +5,7 @@ import { PlugZap, ArrowUpRight, ArrowDownRight, RefreshCw, LogIn, LogOut, UserPl
 import Signal from './Signal.vue'
 import DerivChart from './DerivChart.vue'
 import { type Analysis, type Market, api, money, timeLabel, direction, clock } from '../data'
+import DerivContracts from './DerivContracts.vue'
 import DerivSimulation from './DerivSimulation.vue'
 import './skills/skills.css'
 
@@ -14,6 +15,7 @@ const props = withDefaults(
     symbolsAvailable?: string[]
     market: Market
     analysis?: Analysis
+    threshold: number
     analysisNotice?: string
     stopped?: boolean
     online?: boolean
@@ -35,26 +37,12 @@ type Status = {
 }
 type Symbol = { symbol: string; name: string; market: string; open: boolean; pip: number }
 type Candle = { time: number; open: number; high: number; low: number; close: number }
-type Contract = {
-  id: number
-  contract_id: number
-  symbol: string
-  side: 'BUY' | 'SELL'
-  stake: number
-  buy_price: number
-  payout: number
-  entry: number | null
-  started: number
-  expiry: number
-  status: string
-  profit: number | null
-}
+const contracts = ref<InstanceType<typeof DerivContracts>>()
 
 const status = ref<Status>(),
   symbols = ref<Symbol[]>([]),
   last = ref<Candle>(),
-  quote = ref<Candle | null>(null),
-  contracts = ref<Contract[]>([])
+  quote = ref<Candle | null>(null)
 const form = ref({ symbol: '', period: props.market.period, stake: 1, minutes: 5 })
 type Side = 'BUY' | 'SELL'
 const side = ref<Side | ''>('')
@@ -127,7 +115,6 @@ async function loadStatus() {
     if (!props.online) return
     if (next.account?.id !== status.value?.account?.id) {
       symbols.value = []
-      contracts.value = []
       form.value.symbol = ''
     }
     status.value = next
@@ -146,15 +133,11 @@ async function loadStatus() {
     error.value = (e as Error).message
   }
 }
-async function loadContracts() {
-  if (status.value?.connected) contracts.value = await api<Contract[]>('deriv/trades')
-}
 async function refresh() {
   if (refreshing.value || !props.online) return
   refreshing.value = true
   try {
     await loadStatus()
-    await loadContracts()
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -200,6 +183,7 @@ async function send() {
     })
     message.value = `Contrato ${r.contract_id} comprado por ${money(r.buy_price)}. Pago si acierta: ${money(r.payout)}.`
     side.value = ''
+    void contracts.value?.load()
     await refresh()
   } catch (e) {
     side.value = ''
@@ -429,7 +413,7 @@ onUnmounted(() => clearInterval(timer))
             }}</b>
           </div>
           <div class="actions">
-            <button class="secondary" :disabled="!online || refreshing || busy" @click="refresh">
+            <button class="secondary" :disabled="!online || refreshing || busy" @click="refresh(); contracts?.load()">
               <RefreshCw :size="16" />Actualizar
             </button>
             <button v-if="status.method === 'oauth'" class="secondary" :disabled="busy" @click="logout">
@@ -464,7 +448,7 @@ onUnmounted(() => clearInterval(timer))
           <p v-else role="status">{{ analysisNotice || 'Preparando el análisis de Deriv…' }}</p>
         </section>
       </div>
-      <Signal v-if="!analysisNotice" :data="analysis" @info="emit('info')" />
+      <Signal v-if="!analysisNotice" :data="analysis" :threshold="threshold" @info="emit('info')" />
       <section v-else class="panel box">
         <h2>Señal de IA</h2>
         <p>Selecciona un intervalo con más historial.</p>
@@ -514,39 +498,13 @@ onUnmounted(() => clearInterval(timer))
         :period="form.period"
       />
 
-      <section class="panel box">
-        <h2>Contratos DEMO</h2>
-        <div v-if="!contracts.length" class="state">Todavía no hay contratos.</div>
-        <div class="table-wrap" v-else>
-          <table>
-            <thead>
-              <tr>
-                <th>Contrato</th>
-                <th>Orden</th>
-                <th class="num">Importe</th>
-                <th class="num">Pago</th>
-                <th>Vence ({{ zoneLabel }})</th>
-                <th class="num">Resultado</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="c in contracts" :key="c.id">
-                <td>{{ c.contract_id }}</td>
-                <td>{{ direction(c.side) }} {{ c.symbol }}</td>
-                <td class="num">{{ money(Number(c.buy_price)) }}</td>
-                <td class="num">{{ money(Number(c.payout)) }}</td>
-                <td>{{ clock(c.expiry) }}</td>
-                <td
-                  class="num"
-                  :class="c.profit === null ? '' : Number(c.profit) > 0 ? 'positive' : 'negative'"
-                >
-                  {{ c.profit === null ? 'Abierto' : money(Number(c.profit), true) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <DerivContracts
+        ref="contracts"
+        :key="status.account?.id"
+        :connected="online && status.connected"
+        :busy="busy"
+        @sold="refresh"
+      />
     </template>
     <div v-else-if="!status && online && !error" class="loading panel" role="status">Conectando con Deriv…</div>
   </div>

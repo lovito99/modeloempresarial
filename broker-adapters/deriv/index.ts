@@ -33,6 +33,9 @@ export type OpenContract = {
   contract_id: number
   is_sold?: 0 | 1
   is_expired?: 0 | 1
+  is_valid_to_sell?: 0 | 1
+  bid_price?: string | number | null
+  sell_time?: number
   status?: 'open' | 'sold' | 'won' | 'lost' | 'cancelled' | null
   profit?: string | number
   sell_price?: string | number | null
@@ -115,9 +118,18 @@ export function chooseDemo(accounts: OptionsAccount[], accountId?: string) {
 export function settlement(c: OpenContract) {
   const done = c.is_sold === 1 || ['won', 'lost', 'sold', 'cancelled'].includes(c.status ?? '')
   if (!done) return null
+  if (c.profit == null || c.profit === '') return null
   const profit = Number(c.profit)
   if (!Number.isFinite(profit)) return null
-  return { profit: Math.round(profit * 100) / 100, status: c.status ?? 'sold' }
+  return { profit: Math.round(profit * 100) / 100, status: c.status && c.status !== 'open' ? c.status : 'sold' }
+}
+
+/** Never use a zero bid as a limit. Deriv treats price=0 as a market sale. */
+export function resaleBid(c: OpenContract, expiry: number) {
+  if (c.status !== 'open' || c.is_sold || c.is_expired || c.is_valid_to_sell !== 1) return null
+  if (Math.min(expiry, c.date_expiry ?? expiry) <= Date.now() / 1000) return null
+  const price = Number(c.bid_price)
+  return Number.isFinite(price) && price > 0 ? price : null
 }
 
 /** PKCE pair and state for one sign-in (RFC 7636, S256). */
@@ -473,7 +485,26 @@ export class Deriv {
       proposal_open_contract: 1,
       contract_id: contractId,
     })
+    if (r.proposal_open_contract?.contract_id !== contractId) throw new DerivError('Contrato de Deriv incorrecto')
     return r.proposal_open_contract
+  }
+
+  async sell(accountId: string, contractId: number, expiry: number, minimum: number) {
+    if (!Number.isSafeInteger(contractId) || contractId <= 0 || !Number.isFinite(minimum) || minimum <= 0)
+      throw new OrderInputError('Contrato o precio de cierre no válido.')
+    const contract = await this.contract(contractId)
+    const bid = resaleBid(contract, expiry)
+    if (bid === null) throw new OrderInputError('Deriv ya no permite cerrar este contrato.')
+    if (bid < minimum) throw new OrderInputError('La oferta bajó. Revisa el nuevo importe antes de confirmar.')
+    if (!this.connected || !this.authenticated || this.account?.account_type !== 'demo' || this.account.account_id !== accountId)
+      throw new OrderInputError('La cuenta DEMO cambió. Actualiza los contratos.')
+    const { sell } = await this.send<{ sell: { contract_id: number; sold_for: number | string } }>({
+      sell: contractId, price: minimum,
+    })
+    const amount = Number(sell?.sold_for)
+    if (sell?.contract_id !== contractId || !Number.isFinite(amount) || amount < minimum)
+      throw new DerivError('No se pudo verificar el cierre. Consulta el estado del contrato.')
+    return amount
   }
 
   close() {

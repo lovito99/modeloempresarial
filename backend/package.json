@@ -7,7 +7,7 @@
     "dev:stop": "docker compose -p quantia-dev -f ../docker-compose.yml -f ../docker-compose.dev.yml stop database ml",
     "dev:external": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/backend/src/index.js",
+    "start": "sh dev.sh start",
     "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {

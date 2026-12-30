@@ -476,9 +476,6 @@ pre {
   .signal .meter {
     margin-top: 28px;
   }
-  .signal .verdict {
-    margin-bottom: 32px;
-  }
 }
 @media (max-width: 1450px) {
   .wrap {

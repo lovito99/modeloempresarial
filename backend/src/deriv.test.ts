@@ -11,6 +11,7 @@ import {
   derivConfig,
   exchangeCode,
   pkce,
+  resaleBid,
   settlement,
   type OptionsAccount,
 } from '../../broker-adapters/deriv/index.js'
@@ -71,7 +72,11 @@ function fakeDeriv(otpUrl = 'wss://api.derivws.com/trading/v1/options/ws/demo?ot
     send(raw: string) {
       const m = JSON.parse(raw)
       sent.push(m)
-      const reply = m.contracts_for
+      const reply = m.proposal_open_contract
+        ? { proposal_open_contract: { contract_id: 77, status: 'open', is_valid_to_sell: 1, bid_price: '0.90' } }
+        : m.sell
+        ? { sell: { contract_id: 77, sold_for: 0.92 } }
+        : m.contracts_for
         ? { contracts_for: { available: ['CALL', 'PUT'].map(contract_type => ({
             contract_type, expiry_type: 'intraday', min_contract_duration: '15m', max_contract_duration: '1d',
           })) } }
@@ -104,6 +109,30 @@ function fakeDeriv(otpUrl = 'wss://api.derivws.com/trading/v1/options/ws/demo?ot
   const config: { appId: string; token?: string; maxStake: number } = { appId: '123', token: 'secret', maxStake: 10 }
   return { d: new Deriv(config, http, FakeSocket as unknown as typeof WebSocket), sent, headers }
 }
+
+test('resale requires a positive, current offer and explicit availability', () => {
+  const c = { contract_id: 77, status: 'open', is_valid_to_sell: 1, bid_price: '0.65' } as const
+  const expiry = Date.now() / 1000 + 60
+  assert.equal(resaleBid(c, expiry), 0.65)
+  assert.equal(resaleBid(c, expiry - 61), null)
+  for (const change of [
+    { is_sold: 1 }, { is_expired: 1 }, { is_valid_to_sell: 0 }, { is_valid_to_sell: undefined },
+    { status: 'sold' }, { date_expiry: 1 }, { bid_price: '0' }, { bid_price: null }, { bid_price: 'NaN' },
+  ] as const) assert.equal(resaleBid({ ...c, ...change }, expiry), null)
+})
+
+test('DEMO sale checks the contract and account and never sends a market sale', async (t) => {
+  const { d, sent } = fakeDeriv()
+  t.after(() => d.close())
+  const expiry = Date.now() / 1000 + 60
+  await assert.rejects(d.sell('DOT1', 77, expiry, 0), OrderInputError)
+  await assert.rejects(d.sell('DOT1', 77, expiry, 1.1), /bajó/)
+  await assert.rejects(d.sell('DOT2', 77, expiry, 0.8), /cuenta DEMO/)
+  assert.equal(sent.some(m => m.sell), false)
+  assert.equal(await d.sell('DOT1', 77, expiry, 0.85), 0.92)
+  assert.deepEqual(sent.filter(m => m.sell).map(({ sell, price }) => ({ sell, price })), [{ sell: 77, price: 0.85 }])
+  await assert.rejects(d.sell('DOT1', 78, expiry, 0.85), /incorrecto/)
+})
 
 test('rest calls send the bearer token and app id', async () => {
   const { d, headers } = fakeDeriv()

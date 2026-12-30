@@ -1,16 +1,16 @@
 #!/bin/sh
 set -eu
 
-# Start only the services needed by the local Node process.
-docker compose -p quantia-dev -f ../docker-compose.yml -f ../docker-compose.dev.yml \
-  up -d --wait database ml
+# Both local launch modes use the same dependencies. Leave external servers alone.
+if [ -z "${PGHOST:-}${PGPORT:-}" ] && ! grep -Eq '^[[:space:]]*(export +)?(PGHOST|PGPORT)=' .env ../.env 2>/dev/null; then
+  docker compose -p quantia-dev -f ../docker-compose.yml -f ../docker-compose.dev.yml \
+    up -d --wait database ml
+  export ANGELO_LOCAL_COMPOSE=1
+fi
 
-export PGHOST=127.0.0.1 PGPORT=18082 PGUSER=postgres PGDATABASE=quantia
-export PGPASSWORD="${POSTGRES_PASSWORD:-demo-local}"
-export ML_URL=http://127.0.0.1:18081
-export API_HOST=127.0.0.1
-
-# Deriv and other secrets from ../.env, if present.
-if [ -f ../.env ]; then set -a; . ../.env; set +a; fi
+if [ "${1:-}" = start ]; then
+  npm run build
+  exec node dist/backend/src/index.js
+fi
 
 exec tsx watch src/index.ts

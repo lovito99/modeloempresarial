@@ -263,7 +263,7 @@ onUnmounted(() => {
         <Stats :state="state" />
         <div class="workspace">
           <MarketChart :data="analysis" v-model:symbol="symbol" v-model:period="period" />
-          <Signal :data="analysis" @info="open('Señal de IA')" />
+          <Signal :data="analysis" :threshold="state.settings.threshold" @info="open('Señal de IA')" />
         </div>
         <SkillsSummary
           :state="state"
@@ -278,7 +278,7 @@ onUnmounted(() => {
       </div>
       <Trades :state="state" v-else-if="page === 'Operaciones'" :trades="state.trades" all />
       <Econometrics :state="state" v-else-if="page === 'Econometría'" :market="market" />
-      <DerivDemo v-else-if="isHome" :analysis-notice="analysisNotice" :symbols-available="state.symbols" :market="market" :analysis="analysis" @open="openMarket"
+      <DerivDemo v-else-if="isHome" :threshold="state.settings.threshold" :analysis-notice="analysisNotice" :symbols-available="state.symbols" :market="market" :analysis="analysis" @open="openMarket"
         @info="open('Señal de IA')" @go="go" :online="online" :stopped="state.stopped || !!error" :notice="derivNotice" />
       <RealData :market="isDeriv ? market : undefined" v-else-if="page === 'Datos reales'" />
       <Skills
@@ -361,11 +361,22 @@ onUnmounted(() => {
           Ver historial
         </button>
       </template>
-      <p v-else-if="modal === 'Señal de IA'">
-        La confianza es el promedio más alto de las probabilidades de compra, venta o espera de los
-        modelos activos. La señal indica espera si no alcanza el umbral de
-        {{ Math.round((state?.settings.threshold ?? 0) * 100) }}%. Se calcula al cierre de cada vela y no garantiza resultados.
-      </p>
+      <template v-else-if="modal === 'Señal de IA'">
+        <p>
+          <strong>Subida</strong> significa que la IA prevé que la próxima vela cierre por encima del
+          cierre actual. <strong>Bajada</strong> indica que prevé un cierre por debajo.
+          <strong>Esperar</strong> significa que no hay señal de entrada en ninguna dirección.
+        </p>
+        <p>
+          Cada modelo estima las probabilidades de subida, bajada y movimiento neutral. La IA promedia
+          esas probabilidades por separado. El promedio más alto es la confianza de la señal.
+        </p>
+        <p>
+          Si gana la opción neutral o la confianza queda por debajo del mínimo del
+          {{ Math.round((state?.settings.threshold ?? 0) * 100) }}%, la IA indica esperar.
+          La señal se actualiza al cierre de cada vela y no garantiza resultados.
+        </p>
+      </template>
       <div v-else-if="modal === 'Actividad'">
         <details v-for="ev in state?.events" :key="ev.at">
           <summary>

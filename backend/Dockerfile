@@ -13,4 +13,4 @@ COPY --from=build /app/backend/node_modules node_modules
 COPY --from=build /app/backend/dist dist
 COPY backend/package.json .
 USER node
-CMD ["npm", "start"]
+CMD ["node", "dist/backend/src/index.js"]

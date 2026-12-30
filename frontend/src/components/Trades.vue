@@ -99,14 +99,14 @@ function download() {
             <td>{{ timeLabel(t.period) }}</td>
             <td>{{ t.entry == null ? '—' : price(t.entry) }}</td>
             <td>{{ money(t.stake) }}</td>
-            <td :class="t.profit === null ? '' : t.profit > 0 ? 'positive' : 'negative'">
+            <td :class="!t.profit ? '' : t.profit > 0 ? 'positive' : 'negative'">
               {{ t.profit === null ? '—' : money(t.profit, true) }}
             </td>
             <td>
               <span
                 class="badge"
-                :class="t.profit === null ? 'neutral' : t.profit > 0 ? 'positive' : 'negative'"
-                >{{ t.profit === null ? 'Abierta' : t.profit > 0 ? 'Ganada' : 'Perdida' }}</span
+                :class="!t.profit ? 'neutral' : t.profit > 0 ? 'positive' : 'negative'"
+                >{{ t.profit === null ? 'Abierta' : t.profit === 0 ? 'Sin cambio' : t.profit > 0 ? 'Ganada' : 'Perdida' }}</span
               >
             </td>
             <td v-if="all">{{ sources[t.source] }}</td>

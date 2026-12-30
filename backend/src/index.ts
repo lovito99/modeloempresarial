@@ -43,6 +43,8 @@ import {
   derivCandles,
   derivSymbol,
   derivOrder,
+  derivSale,
+  sellContract,
   migrateDeriv,
   order as derivBuy,
   required as derivRequired,
@@ -371,6 +373,11 @@ app.get('/api/deriv/simulations/:id', async (req, res) => {
 app.get('/api/deriv/trades', async (req, res) => {
   z.strictObject({}).parse(req.query)
   res.json(await derivTrades())
+})
+app.post('/api/deriv/sell', async (req, res) => {
+  const receipt = await sellContract(derivSale.parse(req.body))
+  broadcast()
+  res.json(receipt)
 })
 let purchasing = false
 app.post('/api/deriv/order', async (req, res) => {

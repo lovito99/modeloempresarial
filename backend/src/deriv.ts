@@ -3,10 +3,12 @@ import {
   Deriv,
   DERIV_PERIODS,
   DerivError,
+  OrderInputError,
   authorizeUrl,
   derivConfig,
   exchangeCode,
   pkce,
+  resaleBid,
   settlement,
   type Token,
 } from '../../broker-adapters/deriv/index.js'
@@ -94,6 +96,11 @@ export const derivOrder = z.strictObject({
   // The interface asks for an explicit confirmation before every order.
   confirm: z.literal(true),
 })
+export const derivSale = z.strictObject({
+  contractId: z.int().positive(),
+  minimum: z.number().positive(),
+  confirm: z.literal(true),
+})
 
 export function required() {
   if (!deriv) throw new DerivError('Deriv no está configurado. Define DERIV_APP_ID en backend/.env.')
@@ -152,6 +159,7 @@ CREATE TABLE IF NOT EXISTS broker_trades (
   profit numeric,
   created timestamptz DEFAULT now() NOT NULL
 );
+ALTER TABLE broker_trades ADD COLUMN IF NOT EXISTS closed_at int;
 -- OAuth access token of the local user. Deriv issues no refresh token.
 CREATE TABLE IF NOT EXISTS broker_auth (
   broker text PRIMARY KEY,
@@ -202,8 +210,63 @@ export async function demoId() {
   return d.account!.account_id
 }
 
+type Result = { status: string; profit: number }
+
+// A manual sale, polling and the expiry worker can observe the same settlement.
+async function recordClose(accountId: string, contractId: number, result: Result, closedAt?: number) {
+  const saved = await db.query(
+    `WITH closed AS (
+       UPDATE broker_trades SET status=$3, profit=$4, closed_at=COALESCE($5::int,expiry)
+       WHERE account_id=$1 AND contract_id=$2 AND status='open'
+       RETURNING account_id,contract_id,status,profit,closed_at
+     ) INSERT INTO audit(event,details) SELECT 'Contrato DEMO de Deriv cerrado', to_jsonb(closed) FROM closed`,
+    [accountId, contractId, result.status, result.profit, closedAt],
+  )
+  return !!saved.rowCount
+}
+
 export async function trades() {
-  return (await db.query('SELECT * FROM broker_trades WHERE account_id=$1 ORDER BY id DESC LIMIT 100', [await demoId()])).rows
+  const d = required()
+  const accountId = await demoId()
+  const { rows } = await db.query(
+    "SELECT * FROM broker_trades WHERE account_id=$1 ORDER BY (status='open') DESC, id DESC LIMIT 100",
+    [accountId],
+  )
+  return Promise.all(rows.map(async (row) => {
+    if (row.status !== 'open' || row.expiry <= Date.now() / 1000) return row
+    const id = Number(row.contract_id)
+    const current = await d.contract(id).catch(() => null)
+    if (!current) return { ...row, quoteUnavailable: true }
+    const result = settlement(current)
+    if (result) {
+      const closed_at = current.sell_time ?? Math.floor(Date.now() / 1000)
+      await recordClose(accountId, id, result, closed_at)
+      return { ...row, ...result, closed_at }
+    }
+    return { ...row, bid: resaleBid(current, row.expiry) }
+  }))
+}
+
+const selling = new Set<number>()
+export async function sellContract({ contractId, minimum }: z.infer<typeof derivSale>) {
+  if (selling.has(contractId)) throw new OrderInputError('Este contrato ya se está cerrando.')
+  selling.add(contractId)
+  try {
+    const accountId = await demoId()
+    const { rows } = await db.query(
+      `SELECT buy_price,expiry FROM broker_trades WHERE account_id=$1 AND contract_id=$2
+       AND broker='deriv' AND status='open' AND expiry > extract(epoch FROM now())`,
+      [accountId, contractId],
+    )
+    if (!rows.length) throw new OrderInputError('El contrato no está abierto en esta cuenta DEMO.')
+    const soldFor = await required().sell(accountId, contractId, rows[0].expiry, minimum)
+    const profit = Math.round((soldFor - rows[0].buy_price) * 100) / 100
+    const closedAt = Math.floor(Date.now() / 1000)
+    await recordClose(accountId, contractId, { status: 'sold', profit }, closedAt)
+    return { contractId, soldFor, profit, closedAt }
+  } finally {
+    selling.delete(contractId)
+  }
 }
 
 export async function order(input: z.infer<typeof derivOrder>, maxOpen: number) {
@@ -240,24 +303,18 @@ export async function settleDeriv(now: number) {
     const pending = await db.query("SELECT 1 FROM broker_trades WHERE status='open' AND expiry<=$1 LIMIT 1", [now])
     if (!pending.rowCount) return false
   }
+  const accountId = await demoId()
   const { rows } = await db.query(
     `SELECT id, contract_id FROM broker_trades
      WHERE status='open' AND expiry<=$1 AND account_id=$2 ORDER BY expiry LIMIT 20`,
-    [now, await demoId()],
+    [now, accountId],
   )
   let changed = false
   for (const row of rows) {
-    const result = settlement(await deriv.contract(Number(row.contract_id)))
+    const current = await deriv.contract(Number(row.contract_id))
+    const result = settlement(current)
     if (!result) continue
-    await transaction(async (c) => {
-      const u = await c.query("UPDATE broker_trades SET status=$1, profit=$2 WHERE id=$3 AND status='open'", [
-        result.status,
-        result.profit,
-        row.id,
-      ])
-      if (u.rowCount) await audit(c, 'Contrato DEMO de Deriv cerrado', { contract_id: row.contract_id, ...result })
-    })
-    changed = true
+    if (await recordClose(accountId, Number(row.contract_id), result, current.sell_time)) changed = true
   }
   return changed
 }
