@@ -166,6 +166,7 @@ async function sell() {
         </table>
       </div>
     </template>
+    <slot />
     <dialog ref="dialog" aria-labelledby="close-title" @cancel="pending && $event.preventDefault()" @close="selected = undefined">
       <div class="dialog-body" v-if="selected">
         <h2 id="close-title">Cerrar contrato DEMO</h2>

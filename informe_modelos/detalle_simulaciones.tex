@@ -1,0 +1,25 @@
+\newcommand{\Bloque}[3]{%
+\clearpage
+\ifnum#1=1\phantomsection\label{sec:anexo}\fi
+\section*{Anexo \enspace AUD/CAD \enspace \textcolor{teal}{#1--#2 de 200}}
+{\small Cada prueba usa velas de 15 minutos. «Esc.» identifica el
+escenario e «ID» el registro en PostgreSQL. «Fin» indica el cierre de la
+última vela del bloque en Lima (día/mes de 2026). «N» cuenta velas evaluadas.
+Las seis últimas columnas expresan el resultado neto en USD.}
+\par\medskip
+\begingroup\footnotesize
+\renewcommand{\arraystretch}{1.09}
+\setlength{\tabcolsep}{2pt}
+\noindent\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrllrrrrrrr@{}}
+\toprule
+Esc. & ID & Fin (Lima) & Tendencia & N & Simple & Múlt. & Media & ARIMA & Exp. & Panel\\
+\midrule
+#3
+\bottomrule
+\end{tabular*}
+\par\medskip
+\textbf{Supuestos.} USD 1 por entrada, ganancia de USD 0,82 por acierto.
+Múlt. = regresión múltiple, Media = media móvil y Exp. = exponencial.
+La referencia Cero siempre suma USD 0.
+\endgroup}
+\input{anexo_deriv}

@@ -1,0 +1,41 @@
+\clearpage
+\subsection{Las once herramientas de la pestaña Skills}
+Las herramientas ayudan a interpretar el mercado, preparar órdenes y controlar
+riesgos. Las rutas abreviadas del cuadro parten de \cod{/api/deriv/}. Las rutas
+que comienzan con \cod{/api/} se muestran completas. El simulador local usa las
+rutas del cuadro \ref{tab:rutas}.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.32}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Skill & Para qué sirve y qué usa & Consulta y registro\\
+\midrule
+Chart Scanner & Ordena mercados por tendencia y fuerza con medias, MACD, RSI, ADX, ATR y Bollinger. &
+\cod{GET scan} lee 400 velas por serie. El motor \cod{/scan_series} devuelve la puntuación sin guardar el ranking.\\
+News Monitor & Muestra titulares, fecha, fuente, enlace y tono estimado por palabras clave. &
+\cod{/api/news} consulta Google Noticias RSS. Caché de cinco minutos.\\
+Entry Timer & Comprueba señal, precisión, RSI, escáner, límites y ventana de entrada de 15 segundos. &
+Combina análisis, estado y reloj. En modo local \cod{/api/filters} guarda filtros en \cod{account.settings}.\\
+Exit Planner & Sigue el vencimiento y calcula niveles orientativos de protección y objetivo con el ATR. &
+Lee posiciones y análisis. Los niveles son informativos. El cierre manual requiere una oferta y confirmación.\\
+Time Machine & Reconstruye una señal con datos anteriores al instante \cod{at} y la compara con el precio tras \cod{horizon} velas. &
+\cod{POST replay} guarda configuración y resultado en \cod{deriv_research}, incluida la comparación posterior.\\
+Risk Manager & Resume aciertos, esperanza, factor de beneficio, caída máxima y rachas. &
+\cod{GET risk/report} usa resultados de \cod{broker_trades}. El cálculo de Kelly con pago fijo es local.\\
+Budget Manager & Fija objetivo diario, pérdida semanal máxima y presupuesto mensual. &
+\cod{POST budget} guarda \cod{dailyTarget}, \cod{weeklyLoss} y \cod{monthlyBudget} en \cod{deriv_learning.settings}.\\
+Order Executor & Prepara y confirma una orden virtual con activo, dirección, importe y duración en minutos. &
+\cod{POST order} registra el contrato aceptado en \cod{broker_trades}.\\
+Price Alerts & Compara el cierre de un minuto con un nivel superior o inferior. &
+\cod{POST alerts} guarda en \cod{deriv_alerts} activo, condición y precio. Al activarse se añaden hora y precio.\\
+Earnings Analyst & Compara beneficio por acción publicado y estimado, sorpresa y calendario. &
+\cod{/api/earnings} y su calendario usan Finnhub. Caché de 30 minutos.\\
+Pelosi Tracker & Busca por apellido declaraciones de la Cámara de EE.\,UU. con activo, fecha, tipo e importe declarado por rango. &
+\cod{/api/congress} consulta el índice y los PDF oficiales. Ambos se conservan en caché temporal.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Las 200 simulaciones de AUD/CAD se calcularon a partir de cierres. Las noticias,
+declaraciones, filtros de entrada y presupuestos quedan fuera de esos modelos.
+\clearpage

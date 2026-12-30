@@ -22,7 +22,7 @@
 \setlength{\emergencystretch}{3em}
 \hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
 \sisetup{output-decimal-marker={,}}
-
+\input{tablas_deriv}
 \begin{document}
 % ======================== CARÁTULA ========================
 \begin{titlepage}
@@ -55,7 +55,7 @@
   \rule{\linewidth}{1.5pt}\\[10pt]
   {\LARGE\bfseries Trabajo de Investigación\\[6pt]
     Informe de modelos y márgenes de error\\
-    Estudio del ETF SPY\\[10pt]}
+    SPY y 204 simulaciones de Deriv DEMO\\[10pt]}
   \rule{\linewidth}{1.5pt}\\[18pt]
 
   \begin{tabular}{ll}
@@ -71,22 +71,21 @@
 \end{titlepage}
 
 \begin{abstract}
-Este informe documenta el proyecto \textit{Angelo}, una terminal local de simulación de trading con modelos de aprendizaje automático y econometría, y resume dos evaluaciones: el pronóstico del ETF SPY y una simulación direccional con ARIMA sobre EUR/USD de un minuto en Deriv DEMO. Primero se describe la arquitectura (cuatro servicios en Docker), las fuentes de datos, la base de datos PostgreSQL y las zonas de la interfaz. Después se explican los modelos de clasificación (XGBoost, LightGBM y Random Forest) y los econométricos (AR, MA, ARMA, ARIMA y GARCH). Para SPY se compara ARMA(3,3) con el mercado real en una validación walk-forward de 126 sesiones; para Deriv se resumen 100 señales de subida y 100 de bajada con un pago fijo hipotético. Los clasificadores se entrenan con precios sintéticos, por lo que las métricas de SPY corresponden solo al modelo econométrico.
+El proyecto \textit{Angelo} reúne un simulador local y una terminal conectada a Deriv DEMO. Se documentan las fuentes de precios, las API, las variables guardadas en PostgreSQL, los modelos y once herramientas de análisis. El informe compara el pronóstico diario de SPY en 126 sesiones y examina 204 simulaciones históricas de la base de desarrollo. De ellas, 200 corresponden a AUD/CAD a 15 minutos. En 15\,592 velas evaluadas, el modelo exponencial logró el mayor acierto direccional (50,35\%). Con un beneficio hipotético de USD 0,82 por cada dólar arriesgado, el equilibrio exigía 54,95\%. Los seis modelos terminaron con pérdidas simuladas.
 \end{abstract}
 
-
 \section{Objetivo y alcance}
-El proyecto tiene dos partes que conviene no confundir:
+El estudio distingue tres ámbitos de uso de los datos.
 \begin{enumerate}
-  \item \textbf{La plataforma Angelo} (carpetas \cod{frontend}, \cod{backend}, \cod{ml-engine}, \cod{database}, \cod{risk-engine}, \cod{execution-engine}, \cod{broker-adapters}). Es un simulador local para una sola cuenta con saldo inicial de USD 10\,000. Usa precios \textbf{sintéticos} de cuatro pares de divisas (EUR/USD, GBP/USD, USD/JPY y AUD/USD) en cinco intervalos (1, 5, 15, 30 y 60 minutos). No se conecta con IQ Option, no recibe credenciales y no ejecuta órdenes reales.
-  \item \textbf{El estudio de investigación de SPY} (carpeta \cod{ml-engine/research}). Descarga cierres diarios reales de Yahoo Finance y aplica el mismo paquete \cod{econometrics} que usa la pestaña Econometría. Sus resultados se guardan en archivos CSV y JSON, no en la base de datos.
-  \item \textbf{La simulación de Deriv DEMO}: una simulación guardada en PostgreSQL de EUR/USD a un minuto, evaluada aquí según la dirección pronosticada por ARIMA y el rendimiento observado.
+  \item \textbf{Simulador local.} La cuenta de práctica comienza con USD 10\,000. El generador crea velas de EUR/USD, GBP/USD, USD/JPY y AUD/USD en intervalos de 1, 5, 15, 30 y 60 minutos.
+  \item \textbf{Investigación de SPY.} El estudio de \cod{ml-engine/research} utiliza 1\,255 cierres diarios de Yahoo Finance hasta el 22 de diciembre de 2026. Conserva las series y métricas en archivos CSV y JSON.
+  \item \textbf{Deriv DEMO.} Se documentan la recepción de precios, la clasificación en la terminal, las pruebas históricas y el registro de contratos con saldo virtual. La evaluación compara seis modelos con un pronóstico de cambio nulo.
 \end{enumerate}
-El objetivo del informe es explicar qué hace cada parte del sistema, qué datos usa y dónde los guarda, cuantificar la diferencia entre los rendimientos observados y pronosticados de SPY y resumir la evaluación direccional guardada de Deriv DEMO. La última observación del estudio SPY es del 22 de diciembre de 2026, con 1\,255 cierres diarios.
+Para seguir el recorrido de una prueba, véanse las API desde la página \pageref{sec:api}, los 204 registros desde la página \pageref{sec:lote}, la comparación de modelos en la página \pageref{sec:resultados} y el detalle por escenario desde la página \pageref{sec:anexo}.
 
 % ======================================================================
 \section{Arquitectura del sistema}
-La aplicación se levanta con \cod{docker compose up -d --build} y queda disponible en \cod{http://127.0.0.1:8088}. Está formada por cuatro servicios que se comunican en cadena: el navegador solo habla con el frontend; el frontend reenvía \cod{/api} y \cod{/ws} al backend; el backend es el único que lee y escribe en la base de datos y el único que llama al motor de IA.
+El despliegue completo se inicia con \cod{docker compose up -d --build} y queda disponible en \cod{http://127.0.0.1:8088}. Está formada por cuatro servicios que se comunican en cadena: el navegador solo habla con el frontend; el frontend reenvía \cod{/api} y \cod{/ws} al backend; el backend es el único que lee y escribe en la base de datos y el único que llama al motor de IA.
 
 \begin{figure}[ht]
 \centering
@@ -111,12 +110,11 @@ La aplicación se levanta con \cod{docker compose up -d --build} y queda disponi
 \draw[arr] (be) -- node[lbl]{POST JSON} (ml);
 \draw[arr] (ml) -- (ext);
 \draw[arr] (ml) -- (gen);
-\node[ext, draw=red!60!black, fill=red!5, above=1.3cm of fe] (iq) {\textbf{IQ Option} (sitio oficial)\\\scriptsize iqoption.com · saldo DEMO o REAL\\\scriptsize la sesión se gestiona en el bróker};
-\draw[arr, dashed] (nav) |- node[lbl, pos=0.35, left=2pt]{enlace en\\otra pestaña} (iq);
-\draw[thick, dotted, red!60!black] (be) |- node[lbl, pos=0.35, right=2pt, text=red!60!black]{adaptador\\sin conexión} (iq);
-\node[red!60!black, font=\bfseries] at ($(be.north)+(0,0.35)$) {$\times$};
+\node[ext, above=1cm of be] (deriv) {\textbf{Deriv DEMO}\\\scriptsize Precios y contratos virtuales};
+\draw[arr, <->] (be) -- node[lbl, right=2pt]{API} (deriv);
+
 \end{tikzpicture}
-\caption{Servicios del proyecto y sentido de las llamadas. Solo el backend escribe en la base de datos. IQ Option no está integrado: el navegador solo abre su sitio oficial en otra pestaña y el adaptador del backend (\texttt{broker-adapters/iqoption}) está declarado sin conexión, con la ejecución real deshabilitada.}
+\caption{Servicios de la aplicación. El backend gestiona las llamadas a Deriv y las escrituras en PostgreSQL. El motor Python calcula los pronósticos.}
 \label{fig:arquitectura}
 \end{figure}
 
@@ -139,18 +137,18 @@ database & PostgreSQL 17 (o TimescaleDB). \cod{database/init.sql} & Persistencia
 \normalsize
 
 \subsection{Recorrido de una petición}
-Como ejemplo, al abrir la Terminal con EUR/USD a 5 minutos ocurre lo siguiente:
+En el simulador local, abrir la Terminal con EUR/USD a 5 minutos inicia esta secuencia.
 \begin{enumerate}
   \item El navegador pide \cod{GET /api/state}. El backend lee las tablas \cod{account}, \cod{trades}, \cod{audit} y \cod{alerts}, calcula la cartera con SQL y devuelve todo en un único JSON.
   \item El navegador pide \cod{GET /api/market?symbol=EUR/USD&period=5}. El backend envía al motor de IA \cod{POST /analyze} con la configuración de modelos guardada en \cod{account.settings}.
   \item El motor de IA genera 1\,800 velas sintéticas, calcula variables, entrena los clasificadores y devuelve las últimas 240 velas, la señal (BUY, SELL o HOLD), la confianza y la precisión de validación.
-  \item El backend guarda esas 240 velas en la tabla \cod{candles} (sin duplicar) y responde al navegador.
+  \item El backend guarda las velas en \cod{market_candles} con origen sintético y responde al navegador.
   \item Cada vez que cambia algo (nueva operación, nuevo minuto, alerta, cambio de configuración), el backend envía \cod{refresh} por WebSocket y el navegador repite los pasos 1 y 2.
 \end{enumerate}
 
 % ======================================================================
 \section{Origen de los datos}
-El sistema trabaja con dos tipos de datos: \textbf{sintéticos}, generados dentro del proyecto, y \textbf{reales}, obtenidos de fuentes públicas. Solo los datos sintéticos alimentan al bot y a los clasificadores. Las fuentes reales se muestran como información de apoyo y nunca se guardan en la base de datos.
+Los modelos de la terminal se pueden entrenar con precios generados localmente o con velas de Deriv, según la cuenta elegida. El estudio diario de SPY tiene su propio historial. Las noticias, los resultados empresariales y las declaraciones públicas aportan contexto a la interfaz.
 
 \small
 \begin{longtable}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{3.3cm}}
@@ -163,7 +161,8 @@ Fuente & Tipo & Qué datos entrega & Quién la usa & Dónde queda \\
 Fuente & Tipo & Qué datos entrega & Quién la usa & Dónde queda \\
 \midrule
 \endhead
-Generador de velas (\cod{ml-engine/data_collection/market.py}) & Sintético & Velas OHLCV de 1 minuto con semilla fija por activo; se agregan a 5, 15, 30 y 60 minutos. El reloj avanza un minuto simulado por minuto real desde \cod{account.epoch}. & Terminal, bot, Modelos IA, Backtesting, Econometría, Chart Scanner, Time Machine, Price Alerts, Order Executor. & Memoria del servicio \cod{ml}. Las 240 velas mostradas se copian en la tabla \cod{candles}. \\
+API de Deriv & Externo & Catálogo, velas cerradas, saldo y contratos DEMO. & Datos reales, terminal, modelos, simulaciones y skills. & PostgreSQL. Véase la sección \ref{sec:api}. \\
+Generador de velas (\cod{ml-engine/data_collection/market.py}) & Sintético & Velas OHLCV de 1 minuto con semilla fija por activo; se agregan a 5, 15, 30 y 60 minutos. El reloj avanza un minuto simulado por minuto real desde \cod{account.epoch}. & Terminal, bot, Modelos IA, Backtesting, Econometría, Chart Scanner, Time Machine, Price Alerts, Order Executor. & Memoria del servicio \cod{ml}. Las 240 velas mostradas se copian en \cod{market_candles}. \\
 Google Noticias RSS (\cod{data_collection/news.py}) & Real & Titulares de los últimos 7 días que mencionan el par, con fuente, enlace y fecha. El tono (alcista, bajista o neutral) se calcula con palabras clave. & News Monitor y resumen de la Terminal. & Caché en memoria de \cod{ml} durante 5 minutos. No se guarda en la BD. \\
 API de Finnhub (\cod{data_collection/earnings.py}) & Real & BPA real y estimado por trimestre, sorpresa y calendario de resultados. Requiere \cod{FINNHUB_API_KEY} en \cod{.env}. & Earnings Analyst. & Caché en memoria de \cod{ml} durante 30 minutos. No se guarda en la BD. \\
 Clerk of the U.S. House (\cod{data_collection/congress.py}) & Real & Índice anual ZIP/XML de declaraciones y PDF de los \textit{Periodic Transaction Reports}: activo, ticker, tipo, fecha y rango de importe. & Pelosi Tracker y resumen de la Terminal. & Caché en memoria de \cod{ml}: índice 6 horas, PDF 30 días. No se guarda en la BD. \\
@@ -174,10 +173,10 @@ Historial de ejemplo (\cod{database/init.sql}) & Ejemplo & 128 operaciones preca
 
 % ======================================================================
 \section{Base de datos}
-La base de datos se llama \cod{quantia} y se crea con \cod{database/init.sql} la primera vez que se inicia el volumen. Al arrancar, el backend ejecuta \cod{migrate()} (\cod{backend/src/store.ts}), que añade la columna \cod{trades.source} y la tabla \cod{alerts} si no existen. Todas las escrituras pasan por \cod{transaction()}, que bloquea la fila de la cuenta (\cod{SELECT ... FOR UPDATE}) para que dos peticiones no modifiquen la configuración al mismo tiempo.
+La base \cod{quantia} se inicializa con \cod{database/init.sql}. Al arrancar, el backend aplica las migraciones de almacenamiento, mercado y Deriv. Esta sección describe la cuenta del simulador local. La sección \ref{sec:api} detalla las tablas de la API y las pruebas de Deriv.
 
 \subsection{Tabla \texttt{account}: cuenta y configuración}
-Tiene una sola fila (\cod{id=1}). Guarda la configuración de todas las pantallas en un único campo JSON.
+Tiene una sola fila (\cod{id=1}). Guarda la configuración de las pantallas del simulador local en un único campo JSON.
 
 \begin{table}[H]
 \centering\small
@@ -246,10 +245,10 @@ Columna & Tipo & Contenido \\
 
 Quién escribe: el bot (\cod{tick()} en \cod{backend/src/engine.ts}) inserta con \cod{source='bot'}; Order Executor (\cod{POST /api/order}) inserta con \cod{source='manual'}; la liquidación (\cod{tick()}) actualiza \cod{profit} al vencimiento con \cod{settle()} de \cod{execution-engine/demo}. Un índice único impide que el bot abra dos operaciones en la misma vela. Quién lee: \cod{/api/state} (Terminal, Operaciones, Exit Planner, Order Executor), \cod{/api/risk/report} (Risk Manager) y el cálculo de cartera.
 
-\paragraph{Cartera calculada.} El saldo no se guarda: \cod{portfolio()} lo calcula en cada consulta como $10\,000+\sum$\cod{profit}. Con la misma consulta obtiene el resultado del día, semana y mes (UTC), el número de operaciones abiertas y el capital reservado (suma de \cod{stake} abiertos). Estos valores alimentan las tarjetas de la Terminal y los límites de riesgo.
+\paragraph{Cartera calculada.} El saldo no se guarda: \cod{portfolio()} lo calcula en cada consulta como $10\,000+\sum$\cod{profit}. Con la misma consulta obtiene el resultado del día, semana y mes (zona horaria del backend), el número de operaciones abiertas y el capital reservado (suma de \cod{stake} abiertos). Estos valores alimentan las tarjetas de la Terminal y los límites de riesgo.
 
-\subsection{Tabla \texttt{candles}: velas consultadas}
-Columnas \cod{symbol}, \cod{period}, \cod{ts} (clave primaria compuesta) y \cod{open}, \cod{high}, \cod{low}, \cod{close}, \cod{volume}. Se llena con \cod{saveCandles()} cada vez que se consulta \cod{/api/market} (Terminal y Order Executor) y cada vez que el bot evalúa una vela. Usa \cod{ON CONFLICT DO NOTHING}, así que una vela no se duplica ni se modifica. Es un registro de las velas que se mostraron o usaron; los modelos no la leen, porque el motor de IA regenera las velas desde su semilla. Si se usa TimescaleDB, la tabla se convierte en \textit{hypertable} por semanas.
+\subsection{Vista \texttt{candles} del simulador}
+La vista selecciona las filas de \cod{market_candles} con \cod{source='synthetic'}. Expone \cod{symbol}, \cod{period}, \cod{ts}, \cod{open}, \cod{high}, \cod{low}, \cod{close} y \cod{volume}. La función \cod{saveCandles()} conserva las velas consultadas en la terminal y por el bot. El motor local puede regenerarlas desde la semilla del activo.
 
 \subsection{Tabla \texttt{alerts}: alertas de precio}
 Columnas \cod{id}, \cod{symbol}, \cod{condition} (\cod{above} o \cod{below}), \cod{price}, \cod{created}, \cod{triggered_at} y \cod{triggered_price}. Price Alerts inserta filas (máximo 20 activas) y puede borrarlas. Una vez por minuto, \cod{checkAlerts()} pide al motor de IA el último cierre de 1 minuto de cada par; si se cruza el nivel, rellena \cod{triggered_at} y \cod{triggered_price}.
@@ -284,88 +283,71 @@ Parada automática por baja precisión / por fallo de conexión o datos, Bot det
 \end{longtable}
 \normalsize
 
-\subsection{Lo que no se guarda}
-No se persisten los modelos entrenados (viven en memoria durante cada cálculo), las señales que no generan operación (solo queda su evento en \cod{audit}), los resultados del backtesting, los estudios econométricos, la lectura del escáner, las réplicas de Time Machine, ni los datos de noticias, resultados empresariales o declaraciones del Congreso. El archivo CSV de la pantalla Operaciones se genera en el navegador a partir de \cod{/api/state}.
+\subsection{Datos temporales del simulador local}
+Los pesos entrenados se mantienen en memoria. El simulador local registra el evento de backtesting en \cod{audit}. Los estudios locales, las lecturas del escáner y las respuestas de fuentes informativas tienen una duración limitada. El navegador genera el CSV de operaciones a partir de \cod{/api/state}.
+\input{datos_deriv}
+\clearpage
 
 % ======================================================================
 \section{Zonas de la interfaz}
-La interfaz tiene un encabezado fijo y siete pestañas: Terminal, Skills, Modelos IA, Econometría, Backtesting, Operaciones y Riesgo. Además existe la página \cod{/iqoption}. Para cada zona se indica qué muestra, de dónde trae sus datos y qué guarda.
+La aplicación reúne ocho pestañas. La primera muestra la Terminal local o Deriv DEMO según la cuenta elegida. Las demás son Skills, Modelos IA, Econometría, Backtesting, Operaciones, Riesgo y Datos reales.
 
-\subsection{Encabezado y barra de control (todas las pantallas)}
-\begin{itemize}
-  \item \textbf{Reloj UTC}: hora del navegador; no consulta al servidor.
-  \item \textbf{Campana (Actividad local)}: muestra los 100 últimos eventos de \cod{audit} recibidos en \cod{/api/state}. Guarda en \cod{localStorage.lastSeen} el último evento visto para ocultar el punto de aviso.
-  \item \textbf{Menú de perfil}: enlaces a IQ Option, \textit{Saldo local} (saldo calculado de \cod{trades}) y \textit{Gestionar riesgo}. No guarda nada.
-  \item \textbf{Selector Simulador local}: \textit{Simulador local}, \textit{DEMO de IQ Option} (abre \cod{/iqoption}) y \textit{Cuenta REAL} (enlace al sitio oficial). No vincula cuentas.
-  \item \textbf{Iniciar bot}: tras confirmar, envía \cod{POST /api/bot {action:'start', account:'local', market}}. Antes, \cod{blockReason()} comprueba límites y presupuesto. Guarda \cod{account.bot}. \textbf{Detener bot} pone \cod{account.bot=NULL}. \textbf{Parada de emergencia} además pone \cod{account.stopped=true}; \textbf{Desbloquear} lo devuelve a \cod{false}. Cada acción se registra en \cod{audit}.
-\end{itemize}
+\subsection{Encabezado y barra de control}
+El selector de cuenta cambia entre el simulador y la DEMO de Deriv. El reloj
+usa la zona horaria del backend. En el modo local la campana muestra los 100
+últimos eventos de \cod{audit} y recuerda el último visto en \cod{localStorage}.
 
-\subsection{Terminal (pantalla principal)}
-\small
-\begin{longtable}{>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{2.9cm}}
-\caption{Sub-zonas de la Terminal}\\
+\textbf{Control del bot local.} \cod{POST /api/bot} valida los límites y
+guarda el mercado elegido en \cod{account.bot}. Detener el bot borra esa
+selección. La parada de emergencia también activa \cod{account.stopped}
+hasta que el usuario desbloquee la cuenta. Las acciones quedan en \cod{audit}.
+
+\subsection{Lectura de la terminal}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3cm}X@{}}
 \toprule
-Zona & Qué muestra & De dónde trae los datos & Qué guarda \\
+Zona & Datos y función en el simulador local\\
 \midrule
-\endfirsthead
-\toprule
-Zona & Qué muestra & De dónde trae los datos & Qué guarda \\
-\midrule
-\endhead
-Tarjetas de resumen & Saldo simulado, rentabilidad sobre USD 10\,000, número de operaciones y tasa de acierto, con minigráficos (saldo acumulado, beneficio móvil de 12 operaciones, actividad por bloques de 8 horas, acierto acumulado). & \cod{/api/state}: \cod{portfolio} y \cod{trades}. Los cálculos se hacen en el navegador. & Nada. \\
-Gráfico de mercado & Hasta 240 velas cerradas del par e intervalo elegidos, medias y volumen, variación de las últimas 72 velas. & \cod{/api/market} $\to$ ML \cod{/analyze} $\to$ generador sintético. & 240 velas en \cod{candles}. \\
-Señal de IA & Dirección del consenso (Compra, Venta o Espera), confianza, precisión de validación y predicción de cada modelo. & La misma respuesta de \cod{/analyze}. & Nada (la operación la abre solo el bot). \\
-Skills en vivo & Resumen de Chart Scanner (mayores oportunidades), Entry Timer, últimas noticias, Econometría a 5 velas, Pelosi Tracker y Price Alerts. & \cod{/api/scan}, \cod{/api/news}, \cod{/api/econometrics}, \cod{/api/congress} y \cod{alerts} de \cod{/api/state}. & Nada. \\
-Operaciones recientes & Últimas operaciones con origen, dirección, entrada y resultado. & \cod{trades} en \cod{/api/state}. & Nada. \\
-\end{longtable}
-\normalsize
+Resumen & \cod{/api/state} devuelve la cartera y las operaciones. El navegador calcula rentabilidad, porcentaje de aciertos y evolución del saldo.\\
+Gráfico & \cod{/api/market} solicita hasta 240 velas cerradas, medias y volumen al motor \cod{/analyze}. El backend guarda las velas en \cod{market_candles}.\\
+Señal de IA & La respuesta incluye la dirección del consenso, su confianza, la precisión de validación y la predicción de cada clasificador.\\
+Skills en vivo & Reúne escáner técnico, temporizador, noticias, análisis econométrico, declaraciones y alertas.\\
+Operaciones & La colección \cod{trades} de \cod{/api/state} permite ver origen, dirección, entrada y resultado. Cambiar el gráfico conserva el mercado del bot.\\
+\bottomrule
+\end{tabularx}
+\end{center}
 
-Al cambiar de par o intervalo solo cambia la vista; el bot sigue con el mercado que se eligió al iniciarlo.
+\subsection{Cómo interpretar la señal en Deriv DEMO}
+\textbf{Subida} corresponde a BUY y \textbf{bajada} a SELL. \textbf{Espera}
+(HOLD) indica que el sistema se abstiene, bien porque predomina la clase neutra
+o porque la confianza no alcanza el umbral. El consenso promedia las
+probabilidades de los modelos activos. Contar cuántos modelos apuntan a cada
+dirección puede dar una lectura diferente.
 
-\subsection{Skills}
-La pestaña reúne once herramientas. Tres consultan fuentes reales (marcadas \textit{real}); las demás trabajan con el simulador. Solo cuatro escriben en la base de datos: Entry Timer, Budget Manager, Order Executor y Price Alerts.
+En \textit{Contratos DEMO} se consulta el estado de las órdenes aceptadas.
+En \textit{Pruebas históricas} se revisan los escenarios calculados, con
+filtros por activo y movimiento, detalle por modelo y descarga en CSV.
+Los resultados históricos se mantienen separados del saldo de la cuenta.
 
-\small
-\begin{longtable}{>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{3.5cm}}
-\caption{Skills: función, origen de datos y lugar de guardado}\label{tab:skills}\\
-\toprule
-Skill & Función & Trae datos de & Guarda en \\
-\midrule
-\endfirsthead
-\toprule
-Skill & Función & Trae datos de & Guarda en \\
-\midrule
-\endhead
-01 Chart Scanner & Analiza los 4 pares en los 5 intervalos (20 combinaciones) con medias, MACD, RSI, ADX, ATR y Bollinger; asigna una puntuación de $-100$ a $100$ y etiquetas como Sobrecompra o Compresión. & \cod{GET /api/scan} $\to$ ML \cod{/scan} (260 velas sintéticas por combinación). El backend comparte el resultado durante un minuto. & No guarda. \\
-02 News Monitor (\textit{real}) & Titulares de 7 días con tono alcista, bajista o neutral; idioma español o inglés. & \cod{GET /api/news?symbol&language} $\to$ ML \cod{/news} $\to$ Google Noticias RSS. & No guarda (caché 5 min en ML). \\
-03 Entry Timer & Cuenta atrás al cierre de la vela y lista de comprobación: señal con dirección, precisión $\ge 30\%$, escáner a favor, RSI sin extremo, límites de riesgo y ventana de 15 s. & \cod{/api/state}, señal de \cod{/api/market}, \cod{/api/scan}. & \cod{account.settings.filters} con \cod{POST /api/filters}; evento en \cod{audit}. \\
-04 Exit Planner & Seguimiento de operaciones abiertas hasta su vencimiento y cálculo de stop y objetivo como múltiplos del ATR. & \cod{trades} abiertas de \cod{/api/state}; ATR de \cod{/api/scan}. & No guarda: el plan es solo de cálculo. \\
-05 Time Machine & Recalcula la señal que habrían dado los modelos en un momento pasado (hasta 7 días antes del inicio) y la compara con las velas siguientes. & \cod{POST /api/replay} $\to$ ML \cod{/replay}. & No guarda. \\
-06 Risk Manager & Acierto frente al punto de equilibrio, esperanza, factor de beneficio, caída máxima, rachas, fracción de Kelly y uso de cada límite. Permite incluir o excluir el historial de ejemplo. & \cod{GET /api/risk/report?samples=0|1}: lee \cod{trades} cerradas; cálculo en \cod{risk-engine/report.ts}. & No guarda. \\
-07 Budget Manager & Objetivo diario, pérdida semanal y presupuesto mensual (UTC). Con 0 la regla se desactiva. & \cod{account.settings} y cartera de \cod{/api/state}. & \cod{account.settings} con \cod{POST /api/budget}; evento en \cod{audit}. \\
-08 Order Executor & Orden manual de compra o venta con confirmación y los mismos límites que el bot. & Último cierre de \cod{/api/market}; límites de \cod{/api/state}. & Nueva fila en \cod{trades} (\cod{source='manual'}); velas en \cod{candles}; evento en \cod{audit}. \\
-09 Price Alerts & Alertas sobre el cierre de 1 minuto (máx. 20 activas); notificación del navegador si hay permiso. & Precio actual de \cod{/api/scan}; alertas de \cod{/api/state}. Revisión por minuto con ML \cod{/quotes}. & \cod{alerts} (crear con \cod{POST /api/alerts}, borrar con \cod{/api/alerts/delete}); eventos en \cod{audit}. \\
-10 Earnings Analyst (\textit{real}) & BPA real frente al estimado por trimestre, tasa de sorpresas, crecimiento y calendario de 7 días. & \cod{GET /api/earnings?symbol} y \cod{/api/earnings/calendar} $\to$ ML $\to$ API de Finnhub. & No guarda (caché 30 min en ML). \\
-11 Pelosi Tracker (\textit{real}) & Operaciones declaradas por un congresista (por apellido; por defecto Pelosi) y resumen por ticker. & \cod{GET /api/congress?member} $\to$ ML \cod{/congress} $\to$ índice y PDF oficiales de la Cámara. & No guarda (caché en ML). \\
-\end{longtable}
-\normalsize
+\input{skills}
 
-\subsection{Modelos IA}
+\subsection{Modelos IA en el simulador local}
 \begin{itemize}
   \item \textbf{Configuración de modelos}: casillas de XGBoost, LightGBM y Random Forest; árboles; profundidad base; umbral de entrada (\%). El botón \textit{Entrenar y aplicar} envía \cod{POST /api/train} con el par y el intervalo actuales. El backend fuerza un nuevo \cod{/analyze} y, si termina bien, \textbf{guarda} los valores en \cod{account.settings} y registra \textit{Modelos entrenados} con la precisión en \cod{audit}. La configuración se aplica a todos los activos.
   \item \textbf{Validación}: precisión de cada modelo y del conjunto en las últimas 150 muestras, separadas del entrenamiento. Trae los datos de \cod{/api/market}; no guarda nada.
 \end{itemize}
 
-\subsection{Econometría}
+\subsection{Econometría en el simulador local}
 El usuario elige activo, intervalo y horizonte (1 a 20 velas). La pantalla llama a \cod{GET /api/econometrics?symbol&period&horizon} y el backend a ML \cod{/econometrics} con 1\,800 velas sintéticas, órdenes $p,q\le 2$, 120 velas de prueba y reestimación cada 20 velas. Muestra el modelo elegido, la comparación por AIC, las pruebas ADF, el diagnóstico de residuos (Ljung-Box y ARCH-LM), el pronóstico con banda del 95\% y probabilidad de subida, y el backtest walk-forward frente a la dirección más frecuente. El resultado \textbf{no se guarda} en la base de datos: el backend lo conserva en memoria hasta el siguiente cierre de vela (máximo 20 estudios). Este estudio no alimenta al bot.
 
-\subsection{Backtesting}
+\subsection{Backtesting en el simulador local}
 Parámetros: activo, intervalo, velas de prueba (150, 300 o 600), importe, retorno (\%) y comisión. Envía \cod{POST /api/backtest} y el motor reentrena en tres tramos consecutivos de historial creciente (\cod{evaluation/validation.py}) y simula cada operación de una vela (\cod{backtesting/simulation.py}). Muestra operaciones, aciertos, resultado neto, caída máxima y curva acumulada. \textbf{No modifica el saldo}; en \cod{audit} solo queda el evento \textit{Backtesting completado} con los parámetros.
 
-\subsection{Operaciones}
+\subsection{Operaciones en el simulador local}
 Tabla completa de \cod{trades} con filtros por activo y origen (Bot, Manual, Ejemplo) y descarga \cod{operaciones-simulador-local.csv}. Los datos vienen de \cod{/api/state}; el CSV se arma en el navegador y no se guarda en el servidor.
 
-\subsection{Riesgo}
+\subsection{Riesgo en el simulador local}
 \begin{itemize}
   \item \textbf{Límites del simulador}: importe, pérdida diaria, operaciones simultáneas y exposición máxima. \textit{Guardar límites} envía \cod{POST /api/risk}, que \textbf{guarda} en \cod{account.settings} y registra \textit{Límites actualizados}.
   \item \textbf{Capital en riesgo y uso de límites}: calculados desde \cod{portfolio}.
@@ -373,9 +355,9 @@ Tabla completa de \cod{trades} con filtros por activo y origen (Bot, Manual, Eje
 \end{itemize}
 
 \subsection{Página DEMO de IQ Option (\texttt{/iqoption})}
-Guía para usar la cuenta de práctica en el sitio oficial de IQ Option: iniciar sesión, elegir el saldo DEMO y cerrar sesión. No llama a la API, no recibe credenciales y no guarda datos. El adaptador \cod{broker-adapters/iqoption} declara \cod{connected:false} y \cod{execution-engine/production} mantiene la ejecución real deshabilitada; el backend rechaza con error 409 cualquier petición con una cuenta distinta de \cod{local}.
+Guía que enlaza al sitio externo de IQ Option. El adaptador se mantiene sin conexión. La integración de contratos con saldo virtual de este informe corresponde a Deriv DEMO.
 
-\subsection{Mapa de rutas de la API}
+\subsection{Rutas del simulador local y fuentes informativas}
 \small
 \begin{longtable}{>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{3.8cm}}
 \caption{Rutas del backend, llamada al motor y tablas afectadas}\label{tab:rutas}\\
@@ -388,7 +370,7 @@ Ruta & Pantalla & Llamada a ML & Lee / escribe \\
 \midrule
 \endhead
 GET /api/state & Todas & -- & Lee account, trades, audit, alerts \\
-GET /api/market & Terminal, Order Executor & /analyze & Escribe candles \\
+GET /api/market & Terminal, Order Executor & /analyze & Escribe \cod{market_candles} \\
 POST /api/train & Modelos IA & /analyze & Escribe account.settings, audit \\
 POST /api/risk & Riesgo & -- & Escribe account.settings, audit \\
 POST /api/bot & Encabezado & -- & Escribe account.bot/stopped, audit \\
@@ -399,7 +381,7 @@ POST /api/replay & Time Machine & /replay & -- \\
 GET /api/risk/report & Risk Manager & -- & Lee trades \\
 POST /api/budget & Budget Manager & -- & Escribe account.settings, audit \\
 POST /api/filters & Entry Timer & -- & Escribe account.settings, audit \\
-POST /api/order & Order Executor & /analyze & Escribe trades, candles, audit \\
+POST /api/order & Order Executor & /analyze & Escribe trades, \cod{market_candles}, audit \\
 POST /api/alerts, /api/alerts/delete & Price Alerts & -- & Escribe alerts, audit \\
 GET /api/news & News Monitor & /news & -- \\
 GET /api/earnings y /api/earnings/ calendar & Earnings Analyst & /earnings/... & -- \\
@@ -408,7 +390,7 @@ GET /api/congress & Pelosi Tracker & /congress & -- \\
 \normalsize
 
 % ======================================================================
-\section{Funcionamiento del bot}
+\section{Funcionamiento del bot local}
 El backend ejecuta \cod{loop()} cada 3 segundos (\cod{backend/src/index.ts}). En cada vuelta:
 \begin{enumerate}
   \item \textbf{Alertas}: una vez por minuto compara las alertas activas con el último cierre de 1 minuto.
@@ -420,17 +402,18 @@ Si el motor de IA falla, el bot se detiene y la cuenta queda bloqueada (\cod{sto
 
 % ======================================================================
 \section{Modelos del proyecto}
-\subsection{Modelos de clasificación del simulador}
-El flujo está en \cod{ml-engine} y se ejecuta en cada \cod{/analyze}:
+\subsection{Clasificadores de la terminal}
+\textbf{XGBoost} combina árboles sucesivos que corrigen errores del conjunto. \textbf{LightGBM} también usa árboles sucesivos y expande la hoja que ofrece mayor mejora. \textbf{Random Forest} promedia árboles entrenados con distintas muestras y subconjuntos de variables. Los tres estiman probabilidades de subida, bajada y espera. En el modo local, \cod{/analyze} sigue estos pasos.
+
 \begin{enumerate}
   \item \textbf{Datos}: 1\,800 velas sintéticas del par e intervalo.
-  \item \textbf{Variables} (\cod{feature_engineering/features.py} e \cod{indicators/technical.py}): distancia a EMA 9, 21, 50 y 200, SMA 20, RSI, MACD e histograma, ATR, estocástico, ADX, ancho de Bollinger, z-score, desviación de rendimientos, rendimientos de 1, 2, 3, 5 y 10 velas, rango, volumen, patrones doji, martillo y envolvente, hora y día de la semana.
+  \item \textbf{Variables} (\cod{feature_engineering/features.py} e \cod{indicators/technical.py}): distancia a EMA 9, 21, 50 y 200, SMA 20, RSI, MACD e histograma, ATR, estocástico, ADX, ancho de Bollinger, z-score, desviación de rendimientos, rendimientos de 1, 2, 3, 5 y 10 velas, rango, volumen, patrones doji, martillo y envolvente, hora y día de la semana en UTC.
   \item \textbf{Etiquetas} (\cod{preprocessing/labels.py}): BUY si la vela siguiente sube más del 8\% del rango de la vela actual, SELL si baja más de ese umbral y HOLD en otro caso. La última vela no tiene etiqueta.
   \item \textbf{Validación}: se entrena con todas las muestras salvo las últimas 150 y se mide la precisión en esas 150.
   \item \textbf{Modelo final}: se reentrena con las 1\,799 muestras etiquetadas y se predice la última vela.
   \item \textbf{Consenso} (\cod{prediction/signals.py}): se promedian con igual peso las probabilidades de los modelos activos. Si la mayor no alcanza el umbral, la señal es HOLD.
 \end{enumerate}
-Los modelos se entrenan y validan con velas sintéticas; su precisión no mide desempeño frente a la bolsa real. La carpeta \cod{models/lstm} está reservada para una fase posterior.
+\textbf{En Deriv}, \cod{/analyze_series} usa velas del proveedor, sustituye los volúmenes ausentes por cero y etiqueta solo transiciones consecutivas. Reserva el último 20\% de las muestras válidas para validación, con un máximo de 300. La confianza mide el apoyo del conjunto a una clase. Una señal de espera significa que el sistema se abstiene. El resultado histórico de AUD/CAD procede de los modelos del Taller 8 descritos en la sección \ref{sec:lote}.
 
 \subsection{Modelos econométricos}
 Sobre los rendimientos logarítmicos se comparan modelos AR, MA y ARMA; sobre el logaritmo del precio, modelos ARIMA$(p,1,q)$. Se ajusta una cuadrícula de órdenes $p,q$ (hasta 3 en el estudio SPY y hasta 2 en la pestaña Econometría) y se escoge el modelo con menor AIC. Para la volatilidad de los residuos se comparan GARCH(1,1), GJR-GARCH(1,1) y EGARCH(1,1) con errores $t$ de Student. El código está en \cod{ml-engine/econometrics/} (\cod{models.py}, \cod{volatility.py}, \cod{backtest.py} y \cod{pipeline.py}).
@@ -614,8 +597,12 @@ Fecha & Real (\%) & Previsto (\%) & Error (pp) & APE (\%) & Modelo \\
 
 El error de la tabla se calcula como rendimiento real menos rendimiento pronosticado, en puntos porcentuales (pp). El APE se calcula sobre el valor absoluto del rendimiento real. Sus valores altos muestran que, en estos cinco días, el pronóstico quedó cerca de cero mientras los movimientos observados fueron mayores. El APE puede ser inestable cuando el rendimiento real se acerca a cero; por ello se interpreta junto con MAE y RMSE. Estas son las cinco últimas fechas del backtest histórico, no los resultados futuros de la próxima semana.
 
-\section{Evaluación direccional en Deriv DEMO}\label{sec:deriv-direccional}
-Además del estudio diario de SPY, se examinó una simulación de la serie EUR/USD de un minuto en Deriv DEMO. Esta evaluación usa la simulación guardada con identificador 2 y las predicciones de ARIMA. Para evitar mezclar señales con resultados distintos, se tomaron las primeras 100 observaciones con pronóstico positivo y las primeras 100 con pronóstico negativo, en orden cronológico dentro de cada dirección. El periodo incluido va del 30/12/2026 11:04 al 14:47 UTC. La dirección prevista se compara con el signo del rendimiento observado; un rendimiento observado igual a cero se cuenta como desacierto.
+\input{resultados_simulaciones}
+\clearpage
+\section{Corte archivado de EUR/USD}\label{sec:deriv-direccional}
+El archivo \cod{simulaciones_direccionales_deriv.csv} conserva una evaluación anterior de ARIMA a un minuto, del 30/12/2026 entre las 11:04 y las 14:47 UTC. Se seleccionaron las primeras 100 señales positivas y las primeras 100 negativas en orden temporal. Un rendimiento nulo cuenta como fallo.
+
+El identificador 2 del resumen archivado coincide en número con el de la base de desarrollo, cuya última vela abrió el 29/12/2026 a las 12:35 UTC. Las fechas corresponden a muestras diferentes. Este corte se conserva como antecedente y queda fuera del recuento de 204 simulaciones.
 
 \begin{figure}[H]
 \centering
@@ -626,7 +613,7 @@ Además del estudio diario de SPY, se examinó una simulación de la serie EUR/U
 
 \begin{table}[H]
 \centering\small
-\caption{Resultados direccionales de ARIMA en la simulación guardada}
+\caption{Resultados direccionales de ARIMA en el corte archivado}
 \begin{tabular}{lrrrr}
 \toprule
 Dirección & Señales & Aciertos & Tasa de acierto & P\&L hipotético (USD) \\
@@ -639,15 +626,16 @@ Bajada (PUT/SELL) & 100 & 45 & 45\% & $-19{,}00$ \\
 
 Con un pago de 0,80 por cada unidad arriesgada, el equilibrio requiere acertar $1/(1+0{,}8)=55{,}56\%$ antes de costos. Las dos tasas observadas quedan por debajo de ese umbral. El P\&L de la figura es una traducción ilustrativa de acierto direccional a pago fijo; no representa contratos ejecutados ni incorpora cotizaciones de entrada y salida, duración, spread, deslizamiento o comisiones. Por tanto, sirve para describir esta muestra y no demuestra rentabilidad futura.
 
+\clearpage
 \section{Limitaciones y conclusión}
 \begin{itemize}
-  \item \textbf{Plataforma}: los precios son sintéticos, el historial inicial es ilustrativo y el retorno de 80\% es fijo, sin comisiones ni deslizamiento. Las confianzas de los clasificadores no están calibradas contra mercados reales. No hay autenticación ni separación de usuarios: todas las pestañas comparten la misma cuenta.
-  \item \textbf{Persistencia}: la base de datos guarda configuración, operaciones, alertas, velas mostradas y auditoría. Los modelos, estudios, backtests y datos externos solo existen en memoria y se recalculan.
-  \item \textbf{Fuentes reales}: News Monitor, Earnings Analyst y Pelosi Tracker no alimentan al bot ni a los modelos; dependen de la disponibilidad de cada proveedor y, si fallan, muestran el error sin inventar datos.
+  \item \textbf{AUD/CAD.} La prueba cubre un par, un intervalo y un pago fijo. Ninguno de los seis modelos consiguió un neto positivo en el conjunto de 200 escenarios. El mayor porcentaje de aciertos y el menor error de magnitud correspondieron a modelos distintos.
+  \item \textbf{Independencia.} Los periodos de evaluación de AUD/CAD son disjuntos, pero los ajustes comparten observaciones. Los 200 escenarios pertenecen a una misma serie temporal. Los resultados describen ese historial y el pago supuesto.
+  \item \textbf{Trazabilidad.} La API conserva métricas y pronósticos. Para reconstruir el lote se requieren también los cierres originales y el código del modelo. Los contratos DEMO se contabilizan aparte.
+
   \item \textbf{Estudio SPY}: el ARMA(3,3) superó modestamente la referencia direccional en el bloque evaluado, con un error medio diario cercano a 0,75\%. Falta comparar XGBoost, LightGBM y Random Forest con las mismas observaciones reales; sus métricas en el simulador no sustituyen esa prueba. La banda de pronóstico es aproximada y el estudio no incorpora noticias, costos ni spreads.
-  \item \textbf{Deriv DEMO}: en 100 señales por dirección, ARIMA acertó 47\% en subida y 45\% en bajada. Bajo el pago hipotético de 0,80, ambos grupos pierden en la muestra. El corte usa una sola simulación y no modela las condiciones completas de un contrato; no permite inferir desempeño en vivo.
 \end{itemize}
-En conjunto, el proyecto integra en una sola terminal la simulación de operaciones con control de riesgo, la clasificación con aprendizaje automático, la econometría de series temporales y la consulta de fuentes públicas, dejando trazabilidad de cada acción en la tabla \cod{audit}. Los resultados son descriptivos y no constituyen una recomendación de inversión.
+La tasa de acierto por sí sola resulta insuficiente para valorar una estrategia. Hay que considerar el pago, la pérdida por fallo y la frecuencia de entrada. Estos resultados son descriptivos y no constituyen una recomendación de inversión.
 
 \section*{Fuentes internas del proyecto}
 \begin{itemize}
@@ -657,8 +645,11 @@ En conjunto, el proyecto integra en una sola terminal la simulación de operacio
   \item \cod{ml-engine/app.py} y subcarpetas: generador sintético, variables, etiquetas, modelos, escáner y fuentes externas.
   \item \cod{frontend/src/App.vue}, \cod{data.ts} y \cod{components/}: pantallas y llamadas a la API.
   \item \cod{ml-engine/research/spy_results/}: diagnósticos, predicciones walk-forward y pronóstico de SPY.
-  \item \cod{informe_modelos/generar_resultados_deriv.py}, \cod{simulaciones_direccionales_deriv.csv} y \cod{resultados_deriv.json}: extracción y resumen reproducible del corte direccional de Deriv.
-  \item \cod{README.md}: instalación y uso.
+  \item \cod{backend/src/derivSimulation.ts}, \cod{deriv.ts}, \cod{marketdata.ts}, \cod{derivLearning.ts} y \cod{derivWorkspace.ts} documentan las rutas y el almacenamiento de Deriv.
+  \item \cod{ml-engine/econometrics/workshop.py} y \cod{documentacion/simular_audcad.py} definen los pronósticos y las ventanas de evaluación.
+  \item \cod{informe_modelos/exportar_simulaciones.py} verifica las predicciones y genera los cuadros desde PostgreSQL. El CSV direccional de EUR/USD y \cod{resultados_deriv.json} conservan el antecedente.
+
 \end{itemize}
 
+\input{detalle_simulaciones}
 \end{document}

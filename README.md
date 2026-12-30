@@ -112,6 +112,10 @@ La hora de apertura se muestra en la zona del backend. Las velas mantienen la al
 
 En **Simulación histórica**, indica el importe y el porcentaje de ganancia por acierto. Pulsa **Simular y guardar**. Puedes recuperar una prueba en **Historial guardado** y descargar los rendimientos observados y pronosticados en puntos básicos con **Pronósticos CSV**. Esta acción no invoca la compra de contratos. El formulario **Orden DEMO** sigue siendo independiente y requiere confirmación.
 
+En **Contratos DEMO → Pruebas históricas** puedes consultar todas las simulaciones de la cuenta activa y filtrar por activo o movimiento. Cada columna de modelo representa una estrategia independiente. Al pulsar un escenario se muestran los resultados y la descarga de pronósticos. El movimiento se calcula sobre las velas evaluadas. Se considera lateral un cambio compuesto entre −0,10 % y +0,10 %. Las pruebas anteriores sin ese dato muestran un guion.
+
+Para reproducir los 200 escenarios de AUD/CAD con el backend local y una sesión DEMO activa, ejecuta `documentacion/.venv/bin/python documentacion/simular_audcad.py --api` desde la raíz con las dependencias del Taller 8. El script envía cada ventana de `documentacion/resultados/audcad_200/cierres.csv` al simulador y compara las métricas devueltas con el cálculo local. Repetir el mismo escenario conserva su identificador. Sin `--api` el cálculo solo genera los CSV locales.
+
 También puedes iniciar una simulación desde la API local con una sesión DEMO activa. Aquí el porcentaje se expresa como fracción.
 
 ```sh

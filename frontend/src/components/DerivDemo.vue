@@ -7,6 +7,8 @@ import DerivChart from './DerivChart.vue'
 import { type Analysis, type Market, api, money, timeLabel, direction, clock } from '../data'
 import DerivContracts from './DerivContracts.vue'
 import DerivSimulation from './DerivSimulation.vue'
+import DerivHistory from './DerivHistory.vue'
+import { useSimulationHistory } from './simulationHistory'
 import './skills/skills.css'
 
 const emit = defineEmits<{ open: [Market]; info: []; go: [string] }>()
@@ -43,6 +45,9 @@ const status = ref<Status>(),
   symbols = ref<Symbol[]>([]),
   last = ref<Candle>(),
   quote = ref<Candle | null>(null)
+const { history, loading: historyLoading, error: historyError, reload } = useSimulationHistory(
+  () => status.value?.account?.id,
+)
 const form = ref({ symbol: '', period: props.market.period, stake: 1, minutes: 5 })
 type Side = 'BUY' | 'SELL'
 const side = ref<Side | ''>('')
@@ -496,6 +501,9 @@ onUnmounted(() => clearInterval(timer))
         :symbol="form.symbol"
         :name="selected.name"
         :period="form.period"
+        :history="history"
+        :loading="historyLoading"
+        @saved="reload"
       />
 
       <DerivContracts
@@ -504,7 +512,9 @@ onUnmounted(() => clearInterval(timer))
         :connected="online && status.connected"
         :busy="busy"
         @sold="refresh"
-      />
+      >
+        <DerivHistory :history="history" :loading="historyLoading" :error="historyError" @reload="reload" />
+      </DerivContracts>
     </template>
     <div v-else-if="!status && online && !error" class="loading panel" role="status">Conectando con Deriv…</div>
   </div>

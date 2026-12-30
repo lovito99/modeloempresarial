@@ -1,0 +1,127 @@
+\clearpage
+\section{Deriv DEMO. De la API a PostgreSQL}\label{sec:api}
+La aplicación separa tres procesos. Deriv suministra precios y gestiona la cuenta
+virtual. El backend valida las solicitudes y escribe en PostgreSQL. El motor
+Python calcula pronósticos y métricas. Para elaborar este informe se consultó
+directamente la base en modo de solo lectura.
+
+\subsection{Qué precios llegan y dónde quedan}
+\begin{description}
+\item[Catálogo.] El WebSocket público devuelve los activos con
+\cod{active_symbols}. El backend guarda en \cod{instruments} el origen
+(\cod{source}), código (\cod{symbol}), nombre (\cod{name}), mercado y submercado
+(\cod{market}, \cod{submarket}), precisión (\cod{pip_size}), seguimiento
+(\cod{tracked}) y actualización (\cod{updated}). La pantalla Datos reales
+consulta \cod{GET /api/data/instruments} y cambia el seguimiento mediante
+\cod{POST /api/data/track}.
+\item[Historial.] La solicitud \cod{ticks_history} pide velas por símbolo,
+granularidad en segundos y rango. El adaptador descarta velas abiertas.
+En \cod{market_candles}, la clave combina \cod{source}, \cod{symbol},
+\cod{period} en minutos y \cod{ts}, la apertura en segundos Unix (UTC).
+Los precios son apertura, máximo, mínimo y cierre (\cod{open}, \cod{high},
+\cod{low}, \cod{close}). El campo \cod{volume} puede quedar nulo. La serie de AUD/CAD se identifica por \cod{frxAUDCAD} y 900 segundos equivalen a 15 minutos.
+\item[Sincronización.] \cod{POST /api/data/sync} solicita la actualización.
+La tabla \cod{market_series} usa origen, símbolo e intervalo y registra
+\cod{backfilled}, \cod{last_sync} y \cod{last_error} para controlar el historial
+y los fallos. \cod{GET /api/data/candles} devuelve la serie solicitada con
+un límite de filas.
+\end{description}
+
+\subsection{Dos formas de iniciar una simulación}
+\textbf{Con precios del servicio.} \cod{POST /api/deriv/simulations} recibe
+\cod{symbol}, \cod{period}, \cod{stake} y \cod{payout}. El backend captura velas
+cerradas, actualiza las tablas de mercado y selecciona entre 400 y 1\,800
+instantes comunes. Solo conserva fechas presentes en todos los activos.
+
+\textbf{Con cierres archivados.} Las 200 pruebas de AUD/CAD usaron
+\cod{POST /api/deriv/simulations/replay}. La solicitud añade \cod{scenario},
+\cod{times} y \cod{closes}. El primero identifica la prueba. Los otros dos
+contienen las aperturas ordenadas y un vector de cierres positivos por activo.
+Hay de dos a cuatro series de igual longitud. Esta ruta conserva el resultado
+por separado y deja intacto el historial de mercado.
+
+\clearpage
+\subsection{Qué se guarda por simulación}
+Ambas rutas verifican la cuenta DEMO y envían los parámetros de mercado,
+importe, pago, tiempos y cierres a \cod{POST /workshop_series} en FastAPI.
+El backend registra el resultado en \cod{deriv_simulations}. El cuadro
+describe las columnas y las claves internas de los dos campos JSONB.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}X@{}}
+\toprule
+Variables & Qué representan\\
+\midrule
+\cod{id}, \cod{created}, \cod{account_id}, \cod{scenario} &
+Identificador, fecha de registro, cuenta virtual y número de escenario opcional. Se omite el valor de la cuenta en el informe.\\
+\cod{symbol}, \cod{symbols}, \cod{period} & Objetivo, lista de series del panel e intervalo en minutos. El código \cod{frxAUDCAD} representa AUD/CAD.\\
+\cod{stake}, \cod{payout} & Importe por señal y ganancia por unidad acertada. En el lote de AUD/CAD se usaron 1 y 0,82.\\
+\cod{first_ts}, \cod{test_ts}, \cod{last_ts} & Aperturas de la primera vela, la primera candidata a prueba y la última del bloque, en segundos Unix.\\
+\cod{training}, \cod{tested}, \cod{skipped} & Cantidades de velas de ajuste, evaluadas y omitidas por discontinuidades.\\
+\cod{change_pct} & Variación porcentual compuesta de los rendimientos evaluados. Puede faltar en registros antiguos, al igual que \cod{test_ts} y \cod{scenario}.\\
+\cod{predictions} & Por vela se guarda \cod{time}, el rendimiento \cod{Observado} y las estimaciones de Cero, Simple, Múltiple, Media móvil, ARIMA, Exponencial y Panel en puntos básicos.\\
+\cod{metrics} & Por modelo se guarda \cod{name}, entradas (\cod{trades}), aciertos (\cod{wins}), neto (\cod{net}), error absoluto medio (\cod{MAE}), error cuadrático medio (\cod{MSE}), su raíz (\cod{RMSE}) y coeficiente de determinación (\cod{R2}).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Trazabilidad.} La misma transacción registra en \cod{audit} el ID,
+símbolo, intervalo, número evaluado y escenario. Al repetir un escenario
+con la misma cuenta, activos, intervalo, importe, pago y fechas extremas,
+se recupera el registro existente. Para reproducir el cálculo se conserva
+el CSV de cierres, pues la fila de resultados contiene rendimientos y
+pronósticos en lugar de los cuatro vectores de entrada.
+
+\textbf{Consulta.} En Deriv DEMO, la sección Pruebas históricas usa
+\cod{GET /api/deriv/simulations} para listar resúmenes de la cuenta. Se
+puede filtrar por activo e intervalo. Para ver las predicciones del escenario
+200 se solicita \cod{GET /api/deriv/simulations/204}.
+
+\clearpage
+\subsection{Entrenamiento, seguimiento y contratos}
+Los cálculos de la terminal y las órdenes confirmadas tienen registros propios.
+Las siguientes rutas usan el prefijo \cod{/api/deriv/}.
+
+\paragraph{Configuración y entrenamiento.}
+\cod{POST learn} selecciona \cod{symbol} y \cod{period}. \cod{POST train}
+actualiza en \cod{deriv_learning.settings} los modelos activos (\cod{enabled}),
+número de árboles (\cod{trees}), profundidad (\cod{depth}) y umbral de
+confianza (\cod{threshold}). \cod{GET analysis} solicita la clasificación y
+\cod{GET econometrics} el estudio con horizonte \cod{horizon}.
+En \cod{model_runs} quedan \cod{id}, fecha (\cod{at}), tipo de estudio
+(\cod{kind}), origen, activo, intervalo, número de muestras (\cod{samples}),
+extremos temporales (\cod{first_ts}, \cod{last_ts}), configuración
+(\cod{config}), métricas (\cod{metrics}) y resultado (\cod{result}).
+La pantalla Datos reales consulta \cod{GET /api/data/runs}.
+
+\paragraph{Señales emitidas en vivo.}
+La tabla \cod{deriv_predictions} conserva la primera señal de cada combinación
+de \cod{symbol}, \cod{period} y \cod{ts}. Incluye la ejecución de origen
+(\cod{run_id}), hora de emisión (\cod{issued_at}), dirección (\cod{side}) y
+confianza (\cod{confidence}). Al cerrar la vela consecutiva, el backend
+registra la clase observada (\cod{actual}) y la fecha de evaluación
+(\cod{evaluated_at}). Una actualización de pantalla conserva el pronóstico original.
+
+\paragraph{Investigación con clasificadores.}
+\cod{POST backtest} evalúa una estrategia por tramos y \cod{POST replay}
+reconstruye una señal en un instante pasado. Ambas rutas registran
+\cod{id}, \cod{created}, \cod{kind}, \cod{config} y \cod{result} en
+\cod{deriv_research}. La comparación del Taller 8 emplea otra ruta,
+\cod{POST simulations/replay}, y su propia tabla.
+
+\paragraph{Contratos y saldo virtual.}
+\cod{POST order} registra la compra confirmada en \cod{broker_trades}.
+Se conservan bróker, cuenta, \cod{contract_id}, activo, dirección, importe,
+precio pagado (\cod{buy_price}), pago bruto potencial (\cod{payout}), nivel
+de entrada (\cod{entry}), inicio (\cod{started}), vencimiento (\cod{expiry}),
+estado (\cod{status}), resultado (\cod{profit}) y cierre (\cod{closed_at}).
+En esta tabla el pago es un importe monetario. La tabla \cod{deriv_balances}
+guarda cuenta, moneda, saldo, minuto y hora de observación.
+
+\paragraph{Cierre manual.}
+\cod{GET trades} consulta si Deriv permite vender y qué oferta está vigente.
+El neto estimado es la oferta menos el precio pagado. «Cierre no disponible»
+indica que el sistema carece de una oferta válida en ese momento.
+\cod{POST sell} exige \cod{contractId}, precio mínimo (\cod{minimum}) y
+confirmación (\cod{confirm=true}). Solo una venta aceptada determina el resultado anticipado.

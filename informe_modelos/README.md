@@ -1,28 +1,29 @@
 # Informe de modelos
 
-El informe está en `informe.tex`. Los gráficos de SPY se generan desde `ml-engine/research/spy_results` con `graficos.py`. La figura y los resultados de Deriv se extrajeron desde PostgreSQL con `generar_resultados_deriv.py`; para repetir esa extracción, levanta primero los servicios de Docker y asegúrate de que la simulación 2 siga en la base. Requiere Python con pandas, NumPy y Matplotlib para los gráficos de SPY. Desde esta carpeta, compila el PDF con una distribución LaTeX que incluya `babel`, `booktabs`, `tabularx`, `longtable`, `amsmath`, `siunitx`, `hyperref`, `xurl`, `tikz` y `tocloft`:
+El PDF se compila desde esta carpeta. Las tablas y las figuras del corte están incluidas en el repositorio. Para compilar basta con LaTeX y los paquetes declarados en el preámbulo de informe.tex.
 
-```sh
-python graficos.py
-python generar_resultados_deriv.py
-pdflatex informe.tex
-pdflatex informe.tex
-```
+~~~sh
+pdflatex -halt-on-error informe.tex
+pdflatex -halt-on-error informe.tex
+~~~
 
-## Contenido
+## Corte de PostgreSQL del 30 de diciembre de 2026
 
-1. Objetivo y alcance: la plataforma Angelo (simulador) y el estudio SPY (datos reales).
-2. Arquitectura: los cuatro servicios de Docker, diagrama y recorrido de una petición.
-3. Origen de los datos: generador sintético, Google Noticias, Finnhub, Cámara de EE. UU. y Yahoo Finance, con su caché y lugar de guardado.
-4. Base de datos: columnas de `account`, `trades`, `candles`, `alerts` y `audit`, qué pantalla escribe cada campo de `account.settings`, eventos de auditoría y lo que no se guarda.
-5. Zonas de la interfaz: encabezado, Terminal, los 11 Skills, Modelos IA, Econometría, Backtesting, Operaciones, Riesgo y `/iqoption`. Para cada una: qué muestra, de dónde trae datos y dónde guarda. Incluye el mapa de rutas de la API.
-6. Funcionamiento del bot (ciclo de 3 segundos).
-7. Modelos: clasificadores (variables, etiquetas, validación, consenso) y econométricos; archivos del estudio SPY.
-8. a 11. Comparación del pronóstico de SPY con el mercado, interpretación, comparación semanal y conclusión.
+El informe presenta las pruebas 1 a 4 por separado y los 200 escenarios de AUD/CAD de los registros 5 a 204. La sección de la API explica la entrada, las columnas guardadas, los campos JSONB y la consulta de detalle. La sección Skills describe las once herramientas y sus fuentes. Los netos son hipotéticos.
 
-Si cambian rutas, tablas o pantallas del proyecto, actualiza las secciones 2 a 6.
+Para regenerar los resultados con el servicio database de quantia-dev en ejecución, se requiere Docker Compose y Python con Matplotlib y zonas horarias. Desde esta carpeta, antes de las dos compilaciones, ejecutar
 
-El PDF incluye gráficos de observado frente a pronosticado, dispersión, distribución de errores y pronóstico con banda para SPY, además de una evaluación direccional de ARIMA en una simulación de Deriv DEMO. El segundo cuadro muestra las cinco últimas filas del backtest de SPY. Las métricas de SPY corresponden al estudio econométrico y no a XGBoost, LightGBM o Random Forest.
+~~~sh
+../documentacion/.venv/bin/python exportar_simulaciones.py
+~~~
+
+El programa lee deriv_simulations en una transacción de solo lectura, sin extraer las cuentas. Contrasta los instantes y rendimientos con ../documentacion/resultados/audcad_200/cierres.csv y recalcula operaciones, aciertos, netos, MAE y MSE de cada modelo a partir de las predicciones almacenadas. Produce tablas_deriv.tex, anexo_deriv.tex y figuras/audcad_modelos.png. Las fechas de fin se calculan como apertura de la última vela más su duración, en hora de Lima. No envía órdenes ni repite las simulaciones. Si se cambia el corte, también hay que revisar las cifras del texto y los ejemplos del informe.
+
+## Otros estudios
+
+El CSV simulaciones_direccionales_deriv.csv, resultados_deriv.json y la figura deriv_direcciones.png son el corte archivado de EUR/USD del 30 de diciembre entre las 11:04 y las 14:47 UTC. El script histórico generar_resultados_deriv.py usa otra configuración de Compose. El ID 2 de quantia-dev termina el 29 de diciembre y corresponde a otra muestra. Se conserva el archivo original fuera del recuento de 204 pruebas.
+
+Las figuras de SPY se regeneran con graficos.py a partir de ../ml-engine/research/spy_results usando pandas, NumPy y Matplotlib. Las métricas de SPY son del modelo econométrico.
 
 ## Logos de la carátula
 
